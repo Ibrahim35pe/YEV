@@ -15,6 +15,7 @@
 // it, and a half-written program file is worse than none because the linker will take it.
 
 import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, hex_byte, Register, Form};
+import dialect.{to_yma};
 
 // A unit's line: its path up to the tab, and the number after it.
 pub fn first_field(line: String) -> String {
@@ -416,7 +417,9 @@ pub fn walk(units: List < String >) -> List < String > {
     // program larger than a text is still walked without ever being held as one.
     var unit: Int64 = 0;
     while (unit < len(units)) {
-    let lines: List < String > = split_lines(units[unit]);
+    // The back end writes the host's spelling and the encoder reads YMA's, so each unit is translated
+    // as it is read: `dialect.yev` is that difference and this is the one place it is applied.
+    let lines: List < String > = to_yma(units[unit]);
     var at: Int64 = 0;
     while (at < len(lines)) {
         let body: String = trim(strip_comment(lines[at]));

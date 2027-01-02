@@ -69,9 +69,15 @@ const ARENA: usize = 10_027_008;
 
 /// The encoder in YEV, built with the path of the file it reads written into it.
 fn built() -> (common::Scratch, PathBuf) {
+    built_with(&cases())
+}
+
+/// The same project, given another cases text: the encoder does not care where a line came from, and
+/// the translation's own test hands it the lines the translation wrote.
+fn built_with(cases_text: &str) -> (common::Scratch, PathBuf) {
     let directory = common::scratch();
     let cases_path = directory.join("cases.txt");
-    std::fs::write(&cases_path, cases()).expect("the cases are written");
+    std::fs::write(&cases_path, cases_text).expect("the cases are written");
     // The assembler is a project now: the encoder is a module and the cases are the entry beside it.
     let project = directory.join("assembler");
     std::fs::create_dir_all(project.join("src")).expect("the project is there");
@@ -86,14 +92,18 @@ fn built() -> (common::Scratch, PathBuf) {
     )
     .expect("the assembler's entry is written");
     std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
-    std::fs::write(
-        project.join("src/walk.yev"),
-        std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/walk.yev"),
+    for name in ["walk.yev", "dialect.yev"] {
+        std::fs::write(
+            project.join("src").join(name),
+            std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../bootstrap/assemble/src")
+                    .join(name),
+            )
+            .expect("the module is there"),
         )
-        .expect("the walk is there"),
-    )
-    .expect("the walk is written");
+        .expect("the module is written");
+    }
     let binary = directory.join("assemble");
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -206,14 +216,18 @@ fn walk_built(directory: &common::Scratch) -> PathBuf {
     )
     .expect("the entry is written");
     std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
-    std::fs::write(
-        project.join("src/walk.yev"),
-        std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/src/walk.yev"),
+    for module in ["walk.yev", "dialect.yev"] {
+        std::fs::write(
+            project.join("src").join(module),
+            std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../bootstrap/assemble/src")
+                    .join(module),
+            )
+            .expect("the module is there"),
         )
-        .expect("the walk is there"),
-    )
-    .expect("the walk is written");
+        .expect("the module is written");
+    }
     let binary = directory.join("walk");
     let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
         .arg("build")
@@ -370,4 +384,176 @@ fn the_walk_answers_the_same_lines_for_a_program_split_into_units() {
         split, whole,
         "a program walked in two units answers other lines than in one"
     );
+}
+
+// ---- the translation ----
+
+/// Every assembly the back end writes over the conformance corpus: the text the translation has to
+/// read, and the text `yma-cases.txt` was taken from.
+fn emitted() -> Vec<String> {
+    use yev::source::Source;
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut cases: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is there")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            matches!(
+                path.extension().and_then(|other| other.to_str()),
+                Some("yev" | "notutf8")
+            )
+        })
+        .collect();
+    cases.sort();
+    let mut assemblies = Vec::new();
+    for path in cases {
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let source = Source::new(path.to_string_lossy().to_string(), text);
+        let Ok(compiled) = yev::compile(&source) else {
+            continue;
+        };
+        let Ok(module) = yev::lower_optimised(&compiled) else {
+            continue;
+        };
+        if let Ok(assembly) = yev::native::assembly(&module) {
+            assemblies.push(assembly);
+        }
+    }
+    assemblies
+}
+
+/// The assembler's project, built with `MODE` set to `translate`.
+fn translate_built(directory: &common::Scratch) -> PathBuf {
+    let project = directory.join("translator");
+    std::fs::create_dir_all(project.join("src")).expect("the project is there");
+    let toml = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/assemble/yev.toml"),
+    )
+    .expect("the project's toml is there");
+    std::fs::write(project.join("yev.toml"), toml).expect("the project is written");
+    std::fs::write(
+        project.join("src/assemble.yev"),
+        program()
+            .replace(
+                "let MODE: String = \"cases\";",
+                "let MODE: String = \"translate\";",
+            )
+            .replace(
+                "/yev/assemble/units.txt",
+                &directory.join("units.txt").display().to_string(),
+            )
+            .replace(
+                "/yev/assemble/lines.txt",
+                &directory.join("lines.txt").display().to_string(),
+            ),
+    )
+    .expect("the entry is written");
+    std::fs::write(project.join("src/encode.yev"), module()).expect("the encoder is written");
+    for name in ["walk.yev", "dialect.yev"] {
+        std::fs::write(
+            project.join("src").join(name),
+            std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../bootstrap/assemble/src")
+                    .join(name),
+            )
+            .expect("the module is there"),
+        )
+        .expect("the module is written");
+    }
+    let binary = directory.join("translate");
+    let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&project)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--arena-bytes")
+        .arg(ARENA.to_string())
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the translator builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    binary
+}
+
+/// The translation, held to the case file the way the emitter's lines were: every instruction line the
+/// back end writes, translated, must be a case line - and the encoder must give it the bytes the table
+/// records. The first half is the translation's; the second is that the line it wrote is the line the
+/// encoder already knows.
+#[test]
+fn the_translation_reads_every_line_the_emitter_writes() {
+    let directory = common::scratch();
+    let binary = translate_built(&directory);
+    let program_path = directory.join("program.txt");
+    let mut translated: Vec<String> = Vec::new();
+    for text in emitted() {
+        std::fs::write(&program_path, &text).expect("the program is written");
+        std::fs::write(
+            directory.join("units.txt"),
+            format!("{}\t{}\n", program_path.display(), text.len()),
+        )
+        .expect("the unit list is written");
+        let run = common::output(&binary, Some(&directory)).expect("the translation runs");
+        assert!(
+            run.status.success(),
+            "the translation runs: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let got =
+            std::fs::read_to_string(directory.join("lines.txt")).expect("the lines are written");
+        for line in got.lines() {
+            translated.push(line.to_string());
+        }
+    }
+    let cases: Vec<String> = table("yma-cases.txt").lines().map(str::to_string).collect();
+    let known: std::collections::BTreeSet<&str> = cases.iter().map(String::as_str).collect();
+    let mut missing: Vec<&String> = Vec::new();
+    let mut seen: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for line in &translated {
+        let body = line.trim();
+        if body.is_empty() || body.starts_with('.') || body.ends_with(':') {
+            continue;
+        }
+        if !known.contains(body) && seen.insert(body) {
+            missing.push(line);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{} translated lines are not case lines: {:?}",
+        missing.len(),
+        missing.iter().take(10).collect::<Vec<_>>()
+    );
+
+    // The second half: the lines the translation wrote, in the case file's order, through the encoder.
+    let mut ordered = String::new();
+    for case in &cases {
+        ordered.push_str(case);
+        ordered.push('\n');
+    }
+    let (_other, encoder) = built_with(&ordered);
+    let run = common::output(&encoder, None).expect("the assembler runs");
+    assert!(
+        run.status.success(),
+        "the assembler runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let got = String::from_utf8_lossy(&run.stdout).to_string();
+    let bytes: Vec<String> = table("yma-bytes.txt").lines().map(str::to_string).collect();
+    let mine: Vec<String> = got
+        .lines()
+        .map(|line| format!("{}\t{}", field(line, 1), field(line, 2)))
+        .collect();
+    let _ = std::fs::remove_dir_all(&directory);
+    if let Some(difference) = differences(&mine, &bytes, "bytes") {
+        panic!("{difference}");
+    }
 }

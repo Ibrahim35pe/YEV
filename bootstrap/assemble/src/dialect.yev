@@ -1,0 +1,246 @@
+// The emitter's spelling of a text, and YMA's.
+//
+// The back end writes the host's spelling - `%rax`, `$4`, `-8(%rbp)`, operands in the source's order -
+// and the assembler reads YMA's: registers carry no sigil, immediates carry no `$`, a memory operand
+// is bracketed with its base first and its displacement last, and the operands are the manual's order,
+// destination first. This module is that difference and nothing else, in the language the chain is
+// written in, because the assembler has to read Stage 0's text until Stage 0 is gone and a translation
+// that lives in the code being replaced goes with it.
+//
+// `compiler/src/dialect.rs` is the same rule in Rust, and it stays until this one is in the chain and
+// the Rust one stops being called.
+
+import encode.{split_lines, trim};
+
+// Whether a byte is a space or a tab.
+fn blank(b: Int64) -> Bool {
+    return b == 32 || b == 9;
+}
+
+// One operand of the host's spelling, as YMA writes it.
+pub fn operand(text: String) -> String {
+    var body: String = trim(text);
+    if (text_length(body) > 0 && text_byte(body, 0) == 42) {
+        body = trim(text_slice(body, 1, text_length(body)));
+    }
+    if (text_length(body) > 0 && text_byte(body, 0) == 37) {
+        return text_slice(body, 1, text_length(body));
+    }
+    if (text_length(body) > 0 && text_byte(body, 0) == 36) {
+        return text_slice(body, 1, text_length(body));
+    }
+    let open: Int64 = position_of(body, 40);
+    if (open >= 0) {
+        let displacement: String = text_slice(body, 0, open);
+        var inner: String = text_slice(body, open + 1, text_length(body));
+        if (text_length(inner) > 0 && text_byte(inner, text_length(inner) - 1) == 41) {
+            inner = text_slice(inner, 0, text_length(inner) - 1);
+        }
+        let parts: List < String > = split_commas(inner);
+        let base: String = part_or(parts, 0);
+        let index: String = part_or(parts, 1);
+        let scale: String = part_or(parts, 2);
+        var out: String = "[";
+        if (base == "rip") {
+            out = out + "rip";
+            if (text_length(displacement) > 0) {
+                out = out + "+" + displacement;
+            }
+        } else {
+            out = out + without_sigil(base);
+            if (text_length(index) > 0) {
+                out = out + "+" + without_sigil(index);
+                if (text_length(scale) > 0) {
+                    out = out + "*" + scale;
+                }
+            }
+            if (text_length(displacement) > 0) {
+                if (text_byte(displacement, 0) == 45) {
+                    out = out + displacement;
+                } else {
+                    out = out + "+" + displacement;
+                }
+            }
+        }
+        return out + "]";
+    }
+    return body;
+}
+
+// The first place a byte is found, or -1.
+fn position_of(text: String, wanted: Int64) -> Int64 {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == wanted) {
+            return at;
+        }
+        at = at + 1;
+    }
+    return -1;
+}
+
+// A name without its `%` or `$`.
+fn without_sigil(text: String) -> String {
+    let body: String = trim(text);
+    if (text_length(body) > 0) {
+        let first: Int64 = text_byte(body, 0);
+        if (first == 37 || first == 36) {
+            return text_slice(body, 1, text_length(body));
+        }
+    }
+    return body;
+}
+
+// The parts of a text split at its commas.
+pub fn split_commas(text: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (text_byte(text, at) == 44) {
+            out = push(out, text_slice(text, begin, at));
+            begin = at + 1;
+        }
+        at = at + 1;
+    }
+    out = push(out, text_slice(text, begin, text_length(text)));
+    return out;
+}
+
+fn part_or(parts: List < String >, index: Int64) -> String {
+    if (index < len(parts)) {
+        return parts[index];
+    }
+    return "";
+}
+
+// The operands of a line, split at the commas that are not inside a bracket or a brace: a memory
+// operand's own commas belong to it, and a `{}` in the emitter's text is a hole the format fills.
+pub fn operands_of(rest: String) -> List < String > {
+    var out: List < String > = [];
+    var begin: Int64 = 0;
+    var depth: Int64 = 0;
+    var at: Int64 = 0;
+    while (at < text_length(rest)) {
+        let b: Int64 = text_byte(rest, at);
+        if (b == 40 || b == 123) {
+            depth = depth + 1;
+        } else if (b == 41 || b == 125) {
+            depth = depth - 1;
+        } else if (b == 44 && depth == 0) {
+            out = push(out, text_slice(rest, begin, at));
+            begin = at + 1;
+        }
+        at = at + 1;
+    }
+    if (text_length(trim(rest)) > 0) {
+        out = push(out, text_slice(rest, begin, text_length(rest)));
+    }
+    return out;
+}
+
+// The first word of a line, and the rest of it.
+pub fn first_word(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (blank(text_byte(text, at))) {
+            return text_slice(text, 0, at);
+        }
+        at = at + 1;
+    }
+    return text;
+}
+
+pub fn after_first_word(text: String) -> String {
+    var at: Int64 = 0;
+    while (at < text_length(text)) {
+        if (blank(text_byte(text, at))) {
+            return trim(text_slice(text, at + 1, text_length(text)));
+        }
+        at = at + 1;
+    }
+    return "";
+}
+
+// Whether a text starts with a prefix.
+pub fn begins(text: String, prefix: String) -> Bool {
+    if (text_length(text) < text_length(prefix)) {
+        return false;
+    }
+    return text_slice(text, 0, text_length(prefix)) == prefix;
+}
+
+// One line of the host's spelling, as YMA writes it, or nothing when the line is blank or a comment.
+pub fn line_of(text: String) -> String {
+    let body: String = trim(text);
+    if (text_length(body) == 0) {
+        return "";
+    }
+    if (text_byte(body, 0) == 35) {
+        return "";
+    }
+    if (text_byte(body, 0) == 46) {
+        // A section's arguments and an `.ascii`'s are kept as they are: the first is read as a quoted
+        // text and a type, and the second is one quoted text whose commas are its own.
+        if (begins(body, ".section ") || begins(body, ".ascii ")) {
+            return "    " + body;
+        }
+        let name: String = first_word(body);
+        let rest: String = after_first_word(body);
+        if (text_length(rest) == 0) {
+            return "    " + name;
+        }
+        var arguments: String = "";
+        let parts: List < String > = split_commas(rest);
+        var i: Int64 = 0;
+        while (i < len(parts)) {
+            if (i > 0) {
+                arguments = arguments + ", ";
+            }
+            arguments = arguments + without_sigil(parts[i]);
+            i = i + 1;
+        }
+        return "    " + name + " " + arguments;
+    }
+    if (text_byte(body, text_length(body) - 1) == 58) {
+        return body;
+    }
+    let mnemonic: String = first_word(body);
+    let rest: String = after_first_word(body);
+    if (mnemonic == "rep" || text_length(rest) == 0) {
+        if (text_length(rest) == 0) {
+            return "    " + mnemonic;
+        }
+        return "    rep " + rest;
+    }
+    let parts: List < String > = operands_of(rest);
+    var out: String = "    " + mnemonic;
+    var i: Int64 = len(parts) - 1;
+    var first: Bool = true;
+    while (i >= 0) {
+        if (first) {
+            out = out + " ";
+            first = false;
+        } else {
+            out = out + ", ";
+        }
+        out = out + operand(parts[i]);
+        i = i - 1;
+    }
+    return out;
+}
+
+// The whole text, in YMA.
+pub fn to_yma(text: String) -> List < String > {
+    let lines: List < String > = split_lines(text);
+    var out: List < String > = [];
+    var at: Int64 = 0;
+    while (at < len(lines)) {
+        let converted: String = line_of(lines[at]);
+        if (text_length(converted) > 0) {
+            out = push(out, converted);
+        }
+        at = at + 1;
+    }
+    return out;
+}

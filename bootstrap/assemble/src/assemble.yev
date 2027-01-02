@@ -12,8 +12,9 @@
 
 import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, reading_of, Register, Form};
 import walk.{walk, first_field, number_of_field};
+import dialect.{to_yma};
 
-// The mode: `cases` or `walk`, and nothing else.
+// The mode: `cases`, `walk` or `translate`, and nothing else.
 let MODE: String = "cases";
 // The cases: one YMA instruction a line, and one reading, one encoding a line out.
 let CASES: String = "/yev/assemble/cases.txt";
@@ -78,6 +79,33 @@ if (MODE == "cases") {
     }
     let handle: File = create(LINES);
     write_text(handle, out);
+} else if (MODE == "translate") {
+    // The emitter's spelling in, YMA's out: the same units list the walk reads, so a text larger than
+    // a read is still translated, and the lines the assembler reads are what comes out.
+    let program: File = open(PROGRAM);
+    let listed: List < String > = split_lines(read_text(program));
+    // One line written at a time: a text grown by concatenation costs the sum of its lengths, and a
+    // program's lines are thousands of them.
+    let handle: File = create(LINES);
+    var u: Int64 = 0;
+    while (u < len(listed)) {
+        let line: String = trim(listed[u]);
+        if (text_length(line) > 0) {
+            let name: String = first_field(line);
+            let size: Int64 = number_of_field(line);
+            if (size > 1048576) {
+                panic("the unit " + name + " is " + int_text(size) + " bytes, and a read stops at 1048576");
+            }
+            let unit: File = open(name);
+            let written: List < String > = to_yma(read_text(unit));
+            var i: Int64 = 0;
+            while (i < len(written)) {
+                write_text(handle, written[i] + "\n");
+                i = i + 1;
+            }
+        }
+        u = u + 1;
+    }
 } else {
-    panic("the mode is `" + MODE + "`, and this entry knows `cases` and `walk`");
+    panic("the mode is `" + MODE + "`, and this entry knows `cases`, `walk` and `translate`");
 }
