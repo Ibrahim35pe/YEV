@@ -16,13 +16,16 @@ use std::path::PathBuf;
 use yev::target::Machine;
 
 /// The writer, built with the path of the file it writes written into it.
-fn built() -> (common::Scratch, PathBuf, PathBuf) {
+fn built() -> (common::Scratch, PathBuf, PathBuf, PathBuf) {
     let directory = common::scratch();
     let program_path = directory.join("write.yev");
     let object_path = directory.join("empty.o");
+    let arm_path = directory.join("empty-arm.o");
     std::fs::write(
         &program_path,
-        program().replace("/yev/object/empty.o", &object_path.display().to_string()),
+        program()
+            .replace("/yev/object/empty.o", &object_path.display().to_string())
+            .replace("/yev/object/empty-arm.o", &arm_path.display().to_string()),
     )
     .expect("the writer is written");
     let binary = directory.join("write");
@@ -38,7 +41,7 @@ fn built() -> (common::Scratch, PathBuf, PathBuf) {
         "the writer builds: {}",
         String::from_utf8_lossy(&build.stderr)
     );
-    (directory, binary, object_path)
+    (directory, binary, object_path, arm_path)
 }
 
 fn program() -> String {
@@ -51,7 +54,7 @@ fn program() -> String {
 
 #[test]
 fn the_object_a_program_with_no_instructions_gets_is_stage_zeros_object() {
-    let (directory, binary, object_path) = built();
+    let (directory, binary, object_path, _arm_path) = built();
     let run = common::output(&binary, Some(&directory)).expect("the writer runs");
     assert!(
         run.status.success(),
@@ -80,5 +83,40 @@ fn the_object_a_program_with_no_instructions_gets_is_stage_zeros_object() {
         "the first byte that differs is {first}: the writer has {:?}, Stage 0 has {:?}",
         mine.get(first),
         theirs.get(first)
+    );
+}
+
+/// The same object for the other machine: `e_machine` is the one field that moves - its low byte,
+/// 0x3e against 0xb7, the high byte being zero on both - and a writer that got it wrong would produce
+/// an object that links for the wrong target and says nothing.
+#[test]
+fn the_same_object_for_the_arm_differs_only_in_its_machine() {
+    let (directory, binary, object_path, arm_path) = built();
+    let run = common::output(&binary, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(&arm_path).expect("the arm object is written");
+    let x86 = std::fs::read(&object_path).expect("the x86 object is written");
+    let empty = yev::yma::Assembly { items: vec![] };
+    let theirs = yev::elf::object_for(Machine::AArch64, &empty).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine, theirs,
+        "the arm object is not the one Stage 0 writes for the same program"
+    );
+    let differing: Vec<usize> = mine
+        .iter()
+        .zip(x86.iter())
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        differing,
+        vec![18],
+        "the two machines' objects differ at bytes other than `e_machine`: {differing:?}"
     );
 }

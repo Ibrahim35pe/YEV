@@ -42,6 +42,15 @@ element and the arena is never reclaimed, so writing `n` bytes through it costs 
 - The sections held as texts beside the write cost a byte a byte: 1,455,457 bytes for this object,
   because a text is bytes and a list is slots.
 
+**A list built by `push` costs the sum of its lengths.** A `push` answers a new list, so building one
+of `n` elements costs `1 + 2 + ... + n` slots - quadratic, not linear. The empty program's object is
+1,000 bytes and costs about four megabytes of arena as one list; the bootstrap program's object is
+1,456,368 and could not be built that way in any arena. So the writer never holds the object: it
+writes the header, the sections, each symbol and each section header as its own small run, and the
+largest list it holds is one of those (a section header is 64 bytes). Measured on the tree that added
+the writer: the empty program's two objects, one per machine, build and run inside the default arena,
+and the same program written as one list does not.
+
 **The peak is about 13.1 MB**: 11,650,944 for the runs the writes leave behind, plus 1,455,457 for the
 sections held as texts, plus the symbol and string tables while they are built. That is the number
 this writer is built against, and it is recorded here rather than discovered later.

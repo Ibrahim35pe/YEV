@@ -125,71 +125,86 @@ fn symbol(out: List < Int64 >, name: Int64, info: Int64, section: Int64) -> List
     return next;
 }
 
-fn object(machine: Int64) -> List < Int64 > {
-    let frame: List < Int64 > = eh_frame();
-    let notes: List < Int64 > = note();
-    let names: String = section_names();
-    // Where each section starts. The header is 64 bytes and every section is put on an eight-byte
-    // boundary, which for this program is where the one before it ended.
-    let frame_at: Int64 = 64;
-    let note_at: Int64 = frame_at + 24;
-    let symtab_at: Int64 = 112;
-    let strtab_at: Int64 = 280;
-    let shstrtab_at: Int64 = 281;
-    let headers_at: Int64 = 360;
-    var out: List < Int64 > = [];
-    // The header: the identity, then the fields a relocatable object fills.
-    out = push(out, 127);
-    out = bytes_of(out, "ELF");
-    out = push(out, 2);
-    out = push(out, 1);
-    out = push(out, 1);
-    out = zeros(out, 9);
-    out = u16_le(out, 1);
-    out = u16_le(out, machine);
-    out = u32_le(out, 1);
-    out = u64_le(out, 0);
-    out = u64_le(out, 0);
-    out = u64_le(out, headers_at);
-    out = u32_le(out, 0);
-    out = u16_le(out, 64);
-    out = u16_le(out, 0);
-    out = u16_le(out, 0);
-    out = u16_le(out, 64);
-    out = u16_le(out, 10);
-    out = u16_le(out, 9);
-    // The sections' bytes.
-    out = append_all(out, frame);
-    out = zeros(out, note_at - frame_at - 24);
-    out = append_all(out, notes);
-    out = zeros(out, symtab_at - note_at - 20);
-    // The symbol table: the null symbol, then one per section.
-    out = symbol(out, 0, 0, 0);
+// The object, written as it is built: one small run at a time rather than one list.
+//
+// A `push` costs the list it pushes onto, so a list built a thousand bytes long costs the sum of its
+// lengths - the empty program's object as one list is already megabytes of arena, and the bootstrap
+// program's would be past any arena there is. The runs here are a header, a symbol, a name: the
+// writer holds one of them at a time and never the object (docs/bootstrap/object.md).
+//
+// The handle is made in the loop below and not passed: a `File` is a resource and cannot be a
+// parameter or a return (YEV3095), so the function that writes owns the handle it writes through.
+
+fn header(machine: Int64) -> List < Int64 > {
+    var head: List < Int64 > = [];
+    head = push(head, 127);
+    head = bytes_of(head, "ELF");
+    head = push(head, 2);
+    head = push(head, 1);
+    head = push(head, 1);
+    head = zeros(head, 9);
+    head = u16_le(head, 1);
+    head = u16_le(head, machine);
+    head = u32_le(head, 1);
+    head = u64_le(head, 0);
+    head = u64_le(head, 0);
+    head = u64_le(head, 360);
+    head = u32_le(head, 0);
+    head = u16_le(head, 64);
+    head = u16_le(head, 0);
+    head = u16_le(head, 0);
+    head = u16_le(head, 64);
+    head = u16_le(head, 10);
+    head = u16_le(head, 9);
+    return head;
+}
+
+fn section_headers(names_length: Int64) -> List < Int64 > {
+    var out: List < Int64 > = zeros([], 64);
+    out = section_header(out, 1, 1, 6, 64, 0, 0, 0, 16, 0);
+    out = section_header(out, 7, 1, 2, 64, 0, 0, 0, 8, 0);
+    out = section_header(out, 15, 1, 3, 64, 0, 0, 0, 8, 0);
+    out = section_header(out, 21, 8, 3, 64, 0, 0, 0, 16, 0);
+    out = section_header(out, 26, 1, 2, 64, 24, 0, 0, 8, 0);
+    out = section_header(out, 36, 7, 0, 88, 20, 0, 0, 4, 0);
+    out = section_header(out, 46, 2, 0, 112, 168, 8, 7, 8, 24);
+    out = section_header(out, 54, 3, 0, 280, 1, 0, 0, 1, 0);
+    out = section_header(out, 62, 3, 0, 281, names_length, 0, 0, 1, 0);
+    return out;
+}
+
+// The seven symbols: the null one and one per section, each its own small run.
+fn symbols() -> List < Int64 > {
+    var out: List < Int64 > = symbol([], 0, 0, 0);
     out = symbol(out, 0, 3, 1);
     out = symbol(out, 0, 3, 2);
     out = symbol(out, 0, 3, 3);
     out = symbol(out, 0, 3, 4);
     out = symbol(out, 0, 3, 5);
     out = symbol(out, 0, 3, 6);
-    // The two string tables.
-    out = push(out, 0);
-    out = bytes_of(out, names);
-    out = zeros(out, headers_at - shstrtab_at - text_length(names));
-    // The section headers: the null one, then the six sections, then the three tables.
-    out = zeros(out, 64);
-    out = section_header(out, 1, 1, 6, 64, 0, 0, 0, 16, 0);
-    out = section_header(out, 7, 1, 2, 64, 0, 0, 0, 8, 0);
-    out = section_header(out, 15, 1, 3, 64, 0, 0, 0, 8, 0);
-    out = section_header(out, 21, 8, 3, 64, 0, 0, 0, 16, 0);
-    out = section_header(out, 26, 1, 2, frame_at, 24, 0, 0, 8, 0);
-    out = section_header(out, 36, 7, 0, note_at, 20, 0, 0, 4, 0);
-    out = section_header(out, 46, 2, 0, symtab_at, 168, 8, 7, 8, 24);
-    out = section_header(out, 54, 3, 0, strtab_at, 1, 0, 0, 1, 0);
-    out = section_header(out, 62, 3, 0, shstrtab_at, text_length(names), 0, 0, 1, 0);
     return out;
 }
 
 let OUT: String = "/yev/object/empty.o";
-let bytes: List < Int64 > = object(62);
-let handle: File = create(OUT);
-write_bytes(handle, bytes);
+let ARM_OUT: String = "/yev/object/empty-arm.o";
+// Two machines, one shape: the object differs in `e_machine` and nowhere else, which is what makes
+// the pair worth writing from one program rather than two.
+let names: String = section_names();
+let paths: List < String > = [OUT, ARM_OUT];
+let machines: List < Int64 > = [62, 183];
+var which: Int64 = 0;
+while (which < len(paths)) {
+    let handle: File = create(paths[which]);
+    write_bytes(handle, header(machines[which]));
+    // The sections' bytes: the unwind description, the padding, the note, the padding to the tables.
+    write_bytes(handle, eh_frame());
+    write_bytes(handle, note());
+    // The note ends at 108 and the symbol table starts at 112: four bytes put it on its boundary.
+    write_bytes(handle, zeros([], 4));
+    write_bytes(handle, symbols());
+    write_bytes(handle, [0]);
+    write_bytes(handle, bytes_of([], names));
+    write_bytes(handle, zeros([], 360 - 281 - text_length(names)));
+    write_bytes(handle, section_headers(text_length(names)));
+    which = which + 1;
+}
