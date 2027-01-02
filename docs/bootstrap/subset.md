@@ -45,6 +45,7 @@ when the compiler accepts it, and adding one means adding it to the probe first.
 | `print` | [20](../spec/20-standard-library.md) | `run` |
 | `text_length`, `text_byte` and `text_slice` on a `String` | [20](../spec/20-standard-library.md) §20.2 | `text_length(word)`, `text_byte(word, 1)`, `text_slice(word, 0, 2)` |
 | `read_bytes` on a path, answering its bytes or `none` | [20](../spec/20-standard-library.md) §20.5 | `read_bytes("/yev/probe/absent")` |
+| `write_bytes` on a handle, writing bytes | [20](../spec/20-standard-library.md) §20.6 | `write_bytes(sink, [0, 127, 128, 195, 255, 10])` |
 | two texts joined with `+`, and two texts compared with `==` and `!=` | [20](../spec/20-standard-library.md) §20.2 | `text_slice(word, 0, 2) + "!"`, `text_slice(word, 0, 3) == "yev"` |
 | `int_text` on an `Int64`, answering its decimal digits | [09](../spec/09-object-model.md), [20](../spec/20-standard-library.md) §20.2 | `int_text(total)` |
 | `Float64` and its arithmetic | [07](../spec/07-types-and-values.md) | lowered, and the compiler source uses it nowhere: the lexer's number parsing is integer work |
@@ -66,10 +67,7 @@ was watched stopping there while the probe was being written:
   an optional, so the source tests an optional with `??`.
 - a named argument, `Pair(left: 1, right: 2)`: a struct and a case are built by position. The
   field's name is part of the declaration and not of the construction (part 07 §7.5).
-- `write_bytes(file, bytes)`, the byte sink beside `write_text`: the checker and the lowering reach
-  it and the interpreter answers it, and both back ends refuse it by name with `YEV5028`, because
-  the runtime routine that writes a run of bytes is not written yet. It joins the subset in the row
-  that writes the routine and makes the probe pass, which is the rule for every line here.
+
 
 The list is not a plan. A construct leaves it when the lowering reaches it, and it joins the subset
 by joining the probe in the same patch that makes the probe pass.

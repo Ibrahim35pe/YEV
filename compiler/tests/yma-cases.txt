@@ -192,11 +192,13 @@ mov rbx, r8
 mov rcx, r8
 mov rdi, r8
 mov rdx, r8
+mov rsi, r8
 mov [r9], r8
 mov eax, r8d
 mov ecx, r8d
 mov rbx, r9
 mov rdi, r9
+mov rdx, r9
 mov rsi, r9
 mov [rax], r9
 mov edx, r9d
@@ -361,6 +363,7 @@ cmp rcx, -1
 cmp r14, 0
 cmp rax, 0
 cmp rcx, 0
+cmp rdx, 0
 cmp r14, 1
 cmp rax, 1
 cmp rbx, 1
@@ -467,6 +470,7 @@ mov [rdx+r10], dil
 mov [rdx+rcx], dil
 mov [rbp-1], dil
 mov [r15+rax], dl
+mov [r8+r9], dl
 mov [r14+r10*4], eax
 mov [r14+r8*4], eax
 mov [r14+4], eax
@@ -545,6 +549,7 @@ mov [rcx+rax*8], rdx
 mov [rdi+rcx*8], rdx
 mov [rbp-16], rdx
 mov [rbp-24], rdx
+mov [rbp-40], rdx
 mov [rbp-64], rdx
 mov [rdi-8], rdx
 mov [rbp-16], rsi
@@ -996,6 +1001,8 @@ jmp yev_width_b2
 jmp yev_width_b5
 jmp yev_width_done
 jmp yev_work_done
+jmp yev_write_bytes_fill
+jmp yev_write_bytes_loop
 jmp yev_write_handle_loop
 jmp yev_write_it_done
 jmp yev_write_through_done
@@ -1032,6 +1039,7 @@ mov eax, [r14+rbx*4-4]
 mov r11, [rsi+r8+16]
 mov rdi, [r9+rsi+8]
 mov rdi, [rcx+rax*8+8]
+mov rdx, [rcx+rax*8+8]
 mov r11, [rsi+r8+8]
 mov rax, [rsp+8]
 movb [rdi+r15], 101
@@ -1189,6 +1197,8 @@ jae yev_text_join_done
 jae yev_text_join_room_done
 jae yev_text_join_room_second
 jae yev_text_join_second
+jae yev_write_bytes_done
+jae yev_write_bytes_flush
 jb 1f
 jb yev_fp_cmp_greater
 jb yev_ft_cmp_less
@@ -1247,6 +1257,7 @@ jg yev_ft_cmp_more
 jg yev_ft_inside_high
 jg yev_ft_inside_no
 jg yev_pf_point_positive
+jg yev_write_bytes_range
 jl slice_fault_yev_main_11
 jl slice_fault_yev_main_3
 jl slice_fault_yev_main_7
@@ -1257,9 +1268,11 @@ jl yev_fp_parse_down
 jl yev_ft_cmp_less
 jl yev_ft_inside_yes
 jl yev_pf_split
+jl yev_write_bytes_range
 jle yev_pf_exponent_mark
 jle yev_pf_low_normal
 jle yev_read_handle_done
+jle yev_write_bytes_failed
 jle yev_write_handle_failed
 jne 1f
 jne 9f
@@ -1397,6 +1410,7 @@ jz yev_pf_only_up
 jz yev_pf_take_down
 jz yev_read_file_done
 jz yev_read_handle_copied
+jz yev_write_bytes_done
 jz yev_write_handle_done
 mov r13d, -1074
 mov r14d, 1
@@ -1418,6 +1432,8 @@ cmp r10, 100000
 cmp r9, 1048576
 cmp r8d, 128
 cmp rcx, 201
+cmp rdx, 255
+cmp r9, 4096
 cmp rbx, 800
 cmp rax, [rbp-136]
 cmp rax, [rbp-144]
@@ -1455,6 +1471,8 @@ lea rsi, [rip+yev_at_head]
 lea rsi, [rip+yev_at_middle]
 lea rsi, [rip+yev_at_tail]
 lea rcx, [rip+yev_boom]
+lea rsi, [rip+yev_byte_range_head]
+lea rsi, [rip+yev_byte_range_tail]
 lea rsi, [rip+yev_cannot_hold]
 lea rsi, [rip+yev_cannot_open]
 lea rsi, [rip+yev_cannot_write_head]
@@ -1691,6 +1709,7 @@ lea rsi, [rip+yev_trap_yev_width_0]
 lea rcx, [rip+yev_triple]
 lea rsi, [rip+yev_true]
 lea rsi, [rip+yev_unknown_errno]
+lea r8, [rip+yev_write_scratch]
 mov r11, -1
 mov rax, -1
 mov r11, -2
@@ -1798,6 +1817,7 @@ mov rax, 6
 mov rdx, 6
 mov rax, 60
 mov rdx, 67
+mov rdx, 68
 mov rdx, 69
 mov r11, 7
 mov rax, 7

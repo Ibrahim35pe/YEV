@@ -192,11 +192,13 @@
 3	mov %r8, %rcx
 3	mov %r8, %rdi
 3	mov %r8, %rdx
+3	mov %r8, %rsi
 3	mov %r8, (%r9)
 3	mov %r8d, %eax
 3	mov %r8d, %ecx
 3	mov %r9, %rbx
 3	mov %r9, %rdi
+3	mov %r9, %rdx
 3	mov %r9, %rsi
 3	mov %r9, (%rax)
 3	mov %r9d, %edx
@@ -361,6 +363,7 @@
 4	cmp $0, %r14
 4	cmp $0, %rax
 4	cmp $0, %rcx
+4	cmp $0, %rdx
 4	cmp $1, %r14
 4	cmp $1, %rax
 4	cmp $1, %rbx
@@ -467,6 +470,7 @@
 4	mov %dil, (%rdx,%rcx)
 4	mov %dil, -1(%rbp)
 4	mov %dl, (%r15,%rax)
+4	mov %dl, (%r8,%r9)
 4	mov %eax, (%r14,%r10,4)
 4	mov %eax, (%r14,%r8,4)
 4	mov %eax, 4(%r14)
@@ -545,6 +549,7 @@
 4	mov %rdx, (%rdi,%rcx,8)
 4	mov %rdx, -16(%rbp)
 4	mov %rdx, -24(%rbp)
+4	mov %rdx, -40(%rbp)
 4	mov %rdx, -64(%rbp)
 4	mov %rdx, -8(%rdi)
 4	mov %rsi, -16(%rbp)
@@ -996,6 +1001,8 @@
 5	jmp yev_width_b5
 5	jmp yev_width_done
 5	jmp yev_work_done
+5	jmp yev_write_bytes_fill
+5	jmp yev_write_bytes_loop
 5	jmp yev_write_handle_loop
 5	jmp yev_write_it_done
 5	jmp yev_write_through_done
@@ -1032,6 +1039,7 @@
 5	mov 16(%rsi,%r8), %r11
 5	mov 8(%r9,%rsi), %rdi
 5	mov 8(%rcx,%rax,8), %rdi
+5	mov 8(%rcx,%rax,8), %rdx
 5	mov 8(%rsi,%r8), %r11
 5	mov 8(%rsp), %rax
 5	movb $101, (%rdi,%r15)
@@ -1189,6 +1197,8 @@
 6	jae yev_text_join_room_done
 6	jae yev_text_join_room_second
 6	jae yev_text_join_second
+6	jae yev_write_bytes_done
+6	jae yev_write_bytes_flush
 6	jb 1f
 6	jb yev_fp_cmp_greater
 6	jb yev_ft_cmp_less
@@ -1247,6 +1257,7 @@
 6	jg yev_ft_inside_high
 6	jg yev_ft_inside_no
 6	jg yev_pf_point_positive
+6	jg yev_write_bytes_range
 6	jl slice_fault_yev_main_11
 6	jl slice_fault_yev_main_3
 6	jl slice_fault_yev_main_7
@@ -1257,9 +1268,11 @@
 6	jl yev_ft_cmp_less
 6	jl yev_ft_inside_yes
 6	jl yev_pf_split
+6	jl yev_write_bytes_range
 6	jle yev_pf_exponent_mark
 6	jle yev_pf_low_normal
 6	jle yev_read_handle_done
+6	jle yev_write_bytes_failed
 6	jle yev_write_handle_failed
 6	jne 1f
 6	jne 9f
@@ -1397,6 +1410,7 @@
 6	jz yev_pf_take_down
 6	jz yev_read_file_done
 6	jz yev_read_handle_copied
+6	jz yev_write_bytes_done
 6	jz yev_write_handle_done
 6	mov $-1074, %r13d
 6	mov $1, %r14d
@@ -1418,6 +1432,8 @@
 7	cmp $1048576, %r9
 7	cmp $128, %r8d
 7	cmp $201, %rcx
+7	cmp $255, %rdx
+7	cmp $4096, %r9
 7	cmp $800, %rbx
 7	cmp -136(%rbp), %rax
 7	cmp -144(%rbp), %rax
@@ -1455,6 +1471,8 @@
 7	lea yev_at_middle(%rip), %rsi
 7	lea yev_at_tail(%rip), %rsi
 7	lea yev_boom(%rip), %rcx
+7	lea yev_byte_range_head(%rip), %rsi
+7	lea yev_byte_range_tail(%rip), %rsi
 7	lea yev_cannot_hold(%rip), %rsi
 7	lea yev_cannot_open(%rip), %rsi
 7	lea yev_cannot_write_head(%rip), %rsi
@@ -1691,6 +1709,7 @@
 7	lea yev_triple(%rip), %rcx
 7	lea yev_true(%rip), %rsi
 7	lea yev_unknown_errno(%rip), %rsi
+7	lea yev_write_scratch(%rip), %r8
 7	mov $-1, %r11
 7	mov $-1, %rax
 7	mov $-2, %r11
@@ -1798,6 +1817,7 @@
 7	mov $6, %rdx
 7	mov $60, %rax
 7	mov $67, %rdx
+7	mov $68, %rdx
 7	mov $69, %rdx
 7	mov $7, %r11
 7	mov $7, %rax

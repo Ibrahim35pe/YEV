@@ -2109,6 +2109,14 @@ pub fn opener_strings() -> String {
         "yev_cannot_write:\n    .ascii {}\n",
         crate::yma::ascii_literal(CANNOT_WRITE)
     ));
+    // The sentence a byte outside 0 to 255 stops with, from the x86-64 back end's own words and
+    // with its code: a stop on either path reads the same, and the number between the two parts is
+    // the value the run actually had.
+    text.push_str(&format!(
+        "yev_byte_range_head:\n    .ascii {}\nyev_byte_range_tail:\n    .ascii {}\n",
+        crate::yma::ascii_literal(crate::native::BYTE_RANGE_HEAD),
+        crate::yma::ascii_literal(crate::native::BYTE_RANGE_TAIL)
+    ));
     text.push_str(&format!(
         "yev_errno_open:\n    .ascii {}\n",
         crate::yma::ascii_literal(" (os error ")
@@ -2175,6 +2183,12 @@ pub fn heap() -> String {
             8 * (crate::native::TASKS + 1)
         ));
     }
+    // Where `write_bytes` gathers the bytes of one run before writing them, for the same reason as
+    // the read scratch: it is written, so it is `.bss`, and it is a fixed run so a list longer than
+    // it goes out in runs rather than being held beside itself. It sits after the queue's tables and
+    // after the bump pointer, so no padding is added between the region's start and the pointer.
+    text.push_str("yev_write_scratch:\n");
+    text.push_str(&format!("    .space {}\n", crate::native::WRITE_CHUNK));
     text
 }
 
@@ -2702,6 +2716,100 @@ pub fn routines() -> String {
     text
 }
 
+/// `yev_write_bytes`: the descriptor in `x0` and a list of bytes in `x1`, whose length is the word
+/// at its start and whose elements are eight bytes each. The low byte of each element is written, in
+/// runs of `WRITE_CHUNK` through the scratch, and a value outside 0 to 255 stops the run with the
+/// interpreter's sentence rather than writing a byte that is not the number the program gave.
+///
+/// It lives here rather than in `routines()` for the reason the allocator does: it calls
+/// `yev_int_text` and `yev_write_handle` for the sentence, and `routines()` is the printing runtime
+/// alone, which a caller that writes its own program supplies without the rest.
+pub fn write_bytes() -> String {
+    let mut text = String::new();
+    // `yev_write_bytes`: the descriptor in `x0` and a list of bytes in `x1`, whose length is the word
+    // at its start and whose elements are eight bytes each. The low byte of each element is written,
+    // in runs of `WRITE_CHUNK` through the scratch, and a value outside 0 to 255 stops the run with
+    // the interpreter's sentence rather than writing a byte that is not the number the program gave.
+    // The write itself is `yev_write`, which already stops the run on a call the file does not take,
+    // so this routine has no failure path of its own to disagree with it.
+    text.push_str("yev_write_bytes:\n");
+    text.push_str("    sub sp, sp, #48\n");
+    text.push_str("    str x30, [sp]\n");
+    text.push_str("    str x19, [sp, #8]\n");
+    text.push_str("    str x20, [sp, #16]\n");
+    text.push_str("    str x21, [sp, #24]\n");
+    text.push_str("    str x22, [sp, #32]\n");
+    text.push_str("    mov x19, x0\n");
+    text.push_str("    mov x20, x1\n");
+    text.push_str("    ldr x21, [x20]\n");
+    text.push_str("    mov x22, #0\n");
+    text.push_str("yev_write_bytes_loop:\n");
+    text.push_str("    cmp x22, x21\n");
+    text.push_str("    b.hs yev_write_bytes_done\n");
+    text.push_str("    adr x23, yev_write_scratch\n");
+    text.push_str("    mov x24, #0\n");
+    text.push_str("yev_write_bytes_fill:\n");
+    text.push_str(&format!(
+        "    {}\n",
+        mov_wide("x9", crate::native::WRITE_CHUNK)
+    ));
+    text.push_str("    cmp x24, x9\n");
+    text.push_str("    b.hs yev_write_bytes_flush\n");
+    text.push_str("    cmp x22, x21\n");
+    text.push_str("    b.hs yev_write_bytes_flush\n");
+    text.push_str("    mov x9, #8\n");
+    text.push_str("    mul x10, x22, x9\n");
+    text.push_str("    add x10, x10, #8\n");
+    text.push_str("    add x10, x20, x10\n");
+    text.push_str("    ldr x11, [x10]\n");
+    // One unsigned comparison refuses both ends: a negative value is past 255 read as unsigned.
+    text.push_str("    cmp x11, #255\n");
+    text.push_str("    b.hi yev_write_bytes_range\n");
+    text.push_str("    add x12, x23, x24\n");
+    text.push_str("    strb w11, [x12]\n");
+    text.push_str("    add x22, x22, #1\n");
+    text.push_str("    add x24, x24, #1\n");
+    text.push_str("    b yev_write_bytes_fill\n");
+    text.push_str("yev_write_bytes_flush:\n");
+    text.push_str("    cbz x24, yev_write_bytes_done\n");
+    text.push_str("    mov x0, x19\n");
+    text.push_str("    mov x1, x23\n");
+    text.push_str("    mov x2, x24\n");
+    text.push_str("    bl yev_write\n");
+    text.push_str("    b yev_write_bytes_loop\n");
+    text.push_str("yev_write_bytes_done:\n");
+    text.push_str("    ldr x30, [sp]\n");
+    text.push_str("    ldr x19, [sp, #8]\n");
+    text.push_str("    ldr x20, [sp, #16]\n");
+    text.push_str("    ldr x21, [sp, #24]\n");
+    text.push_str("    ldr x22, [sp, #32]\n");
+    text.push_str("    add sp, sp, #48\n");
+    text.push_str("    ret\n");
+    text.push_str("yev_write_bytes_range:\n");
+    text.push_str("    str x11, [sp, #40]\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_byte_range_head\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::BYTE_RANGE_HEAD.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    ldr x0, [sp, #40]\n");
+    text.push_str("    bl yev_int_text\n");
+    text.push_str("    bl yev_write_handle\n");
+    text.push_str("    mov x0, #2\n");
+    text.push_str("    adr x1, yev_byte_range_tail\n");
+    text.push_str(&format!(
+        "    mov x2, #{}\n",
+        crate::native::BYTE_RANGE_TAIL.len()
+    ));
+    text.push_str("    bl yev_write\n");
+    text.push_str("    mov x0, #1\n");
+    text.push_str("    mov x8, #93\n");
+    text.push_str("    svc #0\n");
+    text
+}
+
 /// `yev_text_concat`: the text in `x0` and the text in `x1`, answered as one text holding both, in a
 /// block of its own. `yev_text_append`: the same join, growing the first text where it lies when it
 /// can, and answering the copying join when it cannot.
@@ -3102,6 +3210,7 @@ pub fn assembly(module: &Module) -> Result<String, Diagnostic> {
     text.push_str(&text_concat());
     text.push_str(&text_append());
     text.push_str(&int_text());
+    text.push_str(&write_bytes());
     text.push_str(&opener());
     text.push_str(&errno_writer());
     text.push_str(&reader());
@@ -4510,6 +4619,26 @@ fn body(
                     text.push_str("    add x1, x1, #8\n");
                     text.push_str(&format!("    mov x2, #{length}\n"));
                     text.push_str("    bl yev_write\n");
+                }
+                Inst::WriteBytes { file, bytes } => {
+                    // A list's run is its length and then eight bytes an element, so the routine
+                    // reads the length from the run's start and the elements from its body: the
+                    // descriptor is in `x0` and the list in `x1`, which is the order the x86-64
+                    // back end passes the same two.
+                    let (Some(file_slot), Some(bytes_slot), Some(Representation::List)) = (
+                        slots.get(file),
+                        slots.get(bytes),
+                        representations.get(bytes),
+                    ) else {
+                        return Err(refusal(format!(
+                            "a write of bytes in `{}` that is not a list this back end made, \
+                             or a file it never opened",
+                            function.name
+                        )));
+                    };
+                    text.push_str(&format!("    ldr x0, [sp, #{}]\n", offset_of(*file_slot)));
+                    text.push_str(&format!("    ldr x1, [sp, #{}]\n", offset_of(*bytes_slot)));
+                    text.push_str("    bl yev_write_bytes\n");
                 }
                 Inst::Release { file, close } => {
                     if *close {

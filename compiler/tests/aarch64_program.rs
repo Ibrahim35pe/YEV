@@ -4209,3 +4209,52 @@ print(flags == other);\n";
         "a key shape answered something other than the interpreter's answer"
     );
 }
+
+/// `write_bytes` on this target: the bytes a program gives are the bytes the file holds, all 256 of
+/// them, with nothing between them and nothing added.
+#[test]
+fn the_bytes_a_program_writes_are_the_bytes_it_wrote() {
+    let directory = scratch();
+    let path = directory.join("bytes.bin");
+    let source = format!(
+        "let out = create(\"{}\");\nwrite_bytes(out, [0, 127, 128, 195, 255, 10]);\nprint(\"written\");\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "bytes");
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        status,
+        Some(0),
+        "the program did not finish: {written} / {said}"
+    );
+    assert_eq!(
+        bytes,
+        vec![0u8, 127, 128, 195, 255, 10],
+        "the file does not hold the bytes the program wrote: {bytes:?}"
+    );
+}
+
+/// A value that is not a byte stops the run before it is written, with the interpreter's own
+/// sentence and the number the run actually had, and the file holds nothing.
+#[test]
+fn a_program_stops_on_a_value_that_is_not_a_byte() {
+    let directory = scratch();
+    let path = directory.join("refused.bin");
+    let source = format!(
+        "let out = create(\"{}\");\nwrite_bytes(out, [0, 256]);\nprint(\"written\");\n",
+        path.display()
+    );
+    let (status, written, said) = run_source(&source, &directory, "refused");
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(status, Some(1), "the run did not stop: {written} / {said}");
+    assert!(
+        said.contains("error[YEV4079]") && said.contains("256 is not one"),
+        "the stop does not name the value the run had: {said:?}"
+    );
+    assert!(
+        bytes.is_empty(),
+        "a refused run wrote bytes anyway: {bytes:?}"
+    );
+}

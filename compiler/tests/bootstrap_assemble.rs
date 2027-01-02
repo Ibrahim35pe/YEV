@@ -3,7 +3,7 @@
 //! `bootstrap/assemble/assemble.yev` reads a line of YMA into its parts - the mnemonic, whether the
 //! line carries a prefix, and each operand as the assembler classifies it - and encodes it. One line
 //! of its answer is one case, three fields: the reading, the bytes in hex, and the fields a name in
-//! them reaches. `tests/yma-reads.txt` is Stage 0's reading of the 2,125 instruction lines the back
+//! them reaches. `tests/yma-reads.txt` is Stage 0's reading of the 2,145 instruction lines the back
 //! end emits and `tests/yma-bytes.txt` is Stage 0's encoding of them; this holds the file to both, a
 //! line at a time.
 //!
@@ -53,10 +53,11 @@ fn program() -> String {
 
 /// The arena the encoder is built with. The default 8 MiB is not enough: the arena is never
 /// reclaimed, so the run costs a few kilobytes a case, and measured by bisecting this number over
-/// the 2,125 cases on the tree this row produces, the nearest failing value is 9,830,400 (the run
-/// stops at case 2,120 with YEV5029) and the nearest passing one is 9,895,936, probed in steps of
-/// 65,536. A measurement is only comparable with another one taken at the same size.
-const ARENA: usize = 9_895_936;
+/// the 2,145 cases on the tree this row produces, the nearest failing value is 9,895,936 (the run
+/// reaches the end of the arena and stops with YEV5029) and the nearest passing one is 9,961,472,
+/// probed in steps of 65,536. A measurement is only comparable with another one taken at the same
+/// size.
+const ARENA: usize = 9_961_472;
 
 /// The encoder in YEV, built with the path of the file it reads written into it.
 fn built() -> (common::Scratch, PathBuf) {

@@ -156,6 +156,15 @@ pub const OVERFLOW: &str =
 pub const CANNOT_OPEN_HEAD: &str = "error[YEV4034]: cannot open `";
 pub const CANNOT_WRITE_HEAD: &str = "error[YEV4035]: cannot write to `";
 pub const OPEN_CAUSE: &str = "`: ";
+/// The sentence a byte outside 0 to 255 stops with, in two parts around the value: the interpreter's
+/// own words and its own number, because a stop on either path must read the same.
+pub const BYTE_RANGE_HEAD: &str =
+    "error[YEV4079]: `write_bytes` writes bytes, which are 0 to 255, and ";
+pub const BYTE_RANGE_TAIL: &str = " is not one\n";
+/// How many bytes of a `write_bytes` list are gathered before the run is written. A number chosen,
+/// not measured: the scratch is a fixed run in `.bss`, so a list longer than it is written in runs
+/// of this size, and the whole list never has to be held beside itself.
+pub const WRITE_CHUNK: usize = 4096;
 pub const ERRNO_HEAD: &str = " (os error ";
 pub const ERRNO_TAIL: &str = ")";
 pub const UNKNOWN_ERRNO_HEAD: &str = "Unknown error ";
@@ -2999,11 +3008,14 @@ fn emit_inst(
                 dst = layout.slot(*dst)
             ));
         }
-        // The byte sink is the next row: the runtime routine that writes a run of bytes is not
-        // written yet, and an instruction this back end does not emit is refused by name rather
-        // than built without it.
-        Inst::WriteBytes { .. } => {
-            return Err(refuse(inst, function));
+        Inst::WriteBytes { file, bytes } => {
+            // A list's run is its length and then eight bytes an element, so the routine reads the
+            // length from the run's start and the elements from its body.
+            out.push_str(&format!(
+                "    mov {file}, %rdi\n    mov {bytes}, %rsi\n    call yev_write_bytes\n",
+                file = layout.read(*file),
+                bytes = layout.read(*bytes)
+            ));
         }
         Inst::WriteText { file, text } => {
             out.push_str(&format!(
@@ -4196,9 +4208,10 @@ yev_list_close:
         ascii_literal(FRAME_TAIL)
     ));
     out.push_str("yev_newline:\n    .ascii \"\\n\"\n");
-    out.push_str(
-        "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\n    .section .rodata\n",
-    );
+    out.push_str(&format!(
+        "    .section .bss\nyev_open_paths:\n    .space 2048\nyev_open_lengths:\n    .space 2048\nyev_write_scratch:\n    .space {}\n    .section .rodata\n",
+        WRITE_CHUNK
+    ));
     out.push_str(&format!(
         "yev_cannot_open:\n    .ascii {}\n",
         ascii_literal(CANNOT_OPEN_HEAD)
@@ -4210,6 +4223,14 @@ yev_list_close:
     out.push_str(&format!(
         "yev_open_cause:\n    .ascii {}\n",
         ascii_literal(OPEN_CAUSE)
+    ));
+    out.push_str(&format!(
+        "yev_byte_range_head:\n    .ascii {}\n",
+        ascii_literal(BYTE_RANGE_HEAD)
+    ));
+    out.push_str(&format!(
+        "yev_byte_range_tail:\n    .ascii {}\n",
+        ascii_literal(BYTE_RANGE_TAIL)
     ));
     out.push_str(&format!(
         "yev_errno_head:\n    .ascii {}\n",
@@ -4643,6 +4664,101 @@ yev_write_handle_failed:
     mov $2, %rdi
     call yev_write
     jmp yev_errno_dispatch
+
+# write_bytes: %rdi is a descriptor and %rsi a list of bytes, whose length is the word at its start
+# and whose elements are eight bytes each. The low byte of each element is written, in chunks of the
+# scratch run, and a value outside 0 to 255 stops the run with the interpreter's sentence rather
+# than writing a byte that is not the number the program gave.
+yev_write_bytes:
+    push %rbp
+    mov %rsp, %rbp
+    sub $48, %rsp
+    mov %rdi, -8(%rbp)
+    mov %rsi, -16(%rbp)
+    mov (%rsi), %rax
+    mov %rax, -24(%rbp)
+    movq $0, -32(%rbp)
+yev_write_bytes_loop:
+    mov -32(%rbp), %rax
+    cmp -24(%rbp), %rax
+    jae yev_write_bytes_done
+    lea yev_write_scratch(%rip), %r8
+    xor %r9, %r9
+yev_write_bytes_fill:
+    cmp ${chunk}, %r9
+    jae yev_write_bytes_flush
+    mov -32(%rbp), %rax
+    cmp -24(%rbp), %rax
+    jae yev_write_bytes_flush
+    mov -16(%rbp), %rcx
+    mov 8(%rcx,%rax,8), %rdx
+    cmp $0, %rdx
+    jl yev_write_bytes_range
+    cmp $255, %rdx
+    jg yev_write_bytes_range
+    mov %dl, (%r8,%r9)
+    inc %r9
+    # `incq` is not in the mnemonic set this target's assembler has, which is exactly the set the
+    # emitter writes, and neither is `add` into memory: the counter goes up the way the emitter
+    # writes it, through a register.
+    mov -32(%rbp), %rax
+    add $1, %rax
+    mov %rax, -32(%rbp)
+    jmp yev_write_bytes_fill
+yev_write_bytes_flush:
+    test %r9, %r9
+    jz yev_write_bytes_done
+    mov %r9, %rdx
+    mov %r8, %rsi
+    mov -8(%rbp), %rdi
+    mov ${write}, %rax
+    syscall
+    test %rax, %rax
+    jle yev_write_bytes_failed
+    jmp yev_write_bytes_loop
+yev_write_bytes_done:
+    mov %rbp, %rsp
+    pop %rbp
+    ret
+yev_write_bytes_failed:
+    # The same stop `write_handle` raises: the code, the file, and the system's word for the error.
+    neg %rax
+    mov %rax, %r12
+    lea yev_cannot_write_head(%rip), %rsi
+    mov ${cannot_write_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -8(%rbp), %rcx
+    lea yev_open_paths(%rip), %rax
+    mov (%rax,%rcx,8), %rsi
+    lea yev_open_lengths(%rip), %rax
+    mov (%rax,%rcx,8), %rdx
+    mov $2, %rdi
+    call yev_write
+    lea yev_open_cause(%rip), %rsi
+    mov ${open_cause}, %rdx
+    mov $2, %rdi
+    call yev_write
+    jmp yev_errno_dispatch
+yev_write_bytes_range:
+    mov %rdx, -40(%rbp)
+    lea yev_byte_range_head(%rip), %rsi
+    mov ${byte_range_head}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov -40(%rbp), %rdi
+    call yev_int_text
+    mov -8(%rax), %rdx
+    mov %rax, %rsi
+    mov $2, %rdi
+    call yev_write
+    lea yev_byte_range_tail(%rip), %rsi
+    mov ${byte_range_tail}, %rdx
+    mov $2, %rdi
+    call yev_write
+    mov ${exit}, %rax
+    mov $1, %rdi
+    syscall
 
 # read_file: %rdi is the path's bytes and %rsi its length. It answers 0 when the file cannot be
 # opened, and otherwise a handle to a run holding the file's length and then its bytes, in the arena.
@@ -6907,6 +7023,9 @@ yev_pf_done:
         cannot_write_head = CANNOT_WRITE_HEAD.len(),
         hold = HOLD.len(),
         open_cause = OPEN_CAUSE.len(),
+        byte_range_head = BYTE_RANGE_HEAD.len(),
+        byte_range_tail = BYTE_RANGE_TAIL.len(),
+        chunk = WRITE_CHUNK,
         unknown_errno = UNKNOWN_ERRNO_HEAD.len(),
         errno_head = ERRNO_HEAD.len(),
         errno_tail = ERRNO_TAIL.len(),
@@ -7204,7 +7323,7 @@ mod emission {
     /// The kinds the emitter refuses by name, with the code it refuses them with: the emitter saying
     /// it does not write this shape yet, not a shape the encoder could not read. Asserted exactly,
     /// so a new refusal is red rather than counted as coverage.
-    const REFUSED: [(&str, &str); 2] = [("map_get", "YEV5028"), ("write_bytes", "YEV5028")];
+    const REFUSED: [(&str, &str); 1] = [("map_get", "YEV5028")];
 
     /// The kinds that write no line by design: a `phi` is not an instruction in the output, because
     /// the value is moved into its slot by the `copy` the predecessor writes. Recorded so that a

@@ -264,8 +264,10 @@ fn every_syscall_reads_its_number_from_the_target_description() {
         at += 1;
     }
     // The number of `syscall` instructions the emitter writes. A number rather than a floor, so
-    // that a twenty-sixth call has to be looked at instead of absorbed by the check.
-    const CALLS: usize = 25;
+    // that a twenty-eighth call has to be looked at instead of absorbed by the check. The
+    // twenty-sixth and twenty-seventh are the `write` and the `exit` of `yev_write_bytes`, which
+    // a program writing bytes reaches instead of the `yev_write_handle` path.
+    const CALLS: usize = 27;
     let line_of = |position: usize| source[..position].matches('\n').count() + 1;
     let mut described = 0;
     let mut literals: Vec<(usize, String)> = Vec::new();

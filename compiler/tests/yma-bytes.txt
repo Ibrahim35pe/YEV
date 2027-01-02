@@ -198,11 +198,13 @@ d3 e2
 4c 89 c1	
 4c 89 c7	
 4c 89 c2	
+4c 89 c6	
 4d 89 01	
 44 89 c0	
 44 89 c1	
 4c 89 cb	
 4c 89 cf	
+4c 89 ca	
 4c 89 ce	
 4c 89 08	
 44 89 ca	
@@ -367,6 +369,7 @@ c1 e8 05
 49 83 fe 00	
 48 83 f8 00	
 48 83 f9 00	
+48 83 fa 00	
 49 83 fe 01	
 48 83 f8 01	
 48 83 fb 01	
@@ -473,6 +476,7 @@ c1 e8 05
 40 88 3c 0a	
 40 88 7d ff	
 41 88 14 07	
+43 88 14 08	
 43 89 04 96	
 43 89 04 86	
 41 89 46 04	
@@ -551,6 +555,7 @@ c1 e8 05
 48 89 14 cf	
 48 89 55 f0	
 48 89 55 e8	
+48 89 55 d8	
 48 89 55 c0	
 48 89 57 f8	
 48 89 75 f0	
@@ -1002,6 +1007,8 @@ e9 00 00 00 00	1:4:yev_width_b2:-4
 e9 00 00 00 00	1:4:yev_width_b5:-4
 e9 00 00 00 00	1:4:yev_width_done:-4
 e9 00 00 00 00	1:4:yev_work_done:-4
+e9 00 00 00 00	1:4:yev_write_bytes_fill:-4
+e9 00 00 00 00	1:4:yev_write_bytes_loop:-4
 e9 00 00 00 00	1:4:yev_write_handle_loop:-4
 e9 00 00 00 00	1:4:yev_write_it_done:-4
 e9 00 00 00 00	1:4:yev_write_through_done:-4
@@ -1038,6 +1045,7 @@ b9 40 00 00 00
 4e 8b 5c 06 10	
 49 8b 7c 31 08	
 48 8b 7c c1 08	
+48 8b 54 c1 08	
 4e 8b 5c 06 08	
 48 8b 44 24 08	
 42 c6 04 3f 65	
@@ -1195,6 +1203,8 @@ f2 0f 5c 45 e8
 0f 83 00 00 00 00	2:4:yev_text_join_room_done:-4
 0f 83 00 00 00 00	2:4:yev_text_join_room_second:-4
 0f 83 00 00 00 00	2:4:yev_text_join_second:-4
+0f 83 00 00 00 00	2:4:yev_write_bytes_done:-4
+0f 83 00 00 00 00	2:4:yev_write_bytes_flush:-4
 0f 82 00 00 00 00	2:4:1f:-4
 0f 82 00 00 00 00	2:4:yev_fp_cmp_greater:-4
 0f 82 00 00 00 00	2:4:yev_ft_cmp_less:-4
@@ -1253,6 +1263,7 @@ f2 0f 5c 45 e8
 0f 8f 00 00 00 00	2:4:yev_ft_inside_high:-4
 0f 8f 00 00 00 00	2:4:yev_ft_inside_no:-4
 0f 8f 00 00 00 00	2:4:yev_pf_point_positive:-4
+0f 8f 00 00 00 00	2:4:yev_write_bytes_range:-4
 0f 8c 00 00 00 00	2:4:slice_fault_yev_main_11:-4
 0f 8c 00 00 00 00	2:4:slice_fault_yev_main_3:-4
 0f 8c 00 00 00 00	2:4:slice_fault_yev_main_7:-4
@@ -1263,9 +1274,11 @@ f2 0f 5c 45 e8
 0f 8c 00 00 00 00	2:4:yev_ft_cmp_less:-4
 0f 8c 00 00 00 00	2:4:yev_ft_inside_yes:-4
 0f 8c 00 00 00 00	2:4:yev_pf_split:-4
+0f 8c 00 00 00 00	2:4:yev_write_bytes_range:-4
 0f 8e 00 00 00 00	2:4:yev_pf_exponent_mark:-4
 0f 8e 00 00 00 00	2:4:yev_pf_low_normal:-4
 0f 8e 00 00 00 00	2:4:yev_read_handle_done:-4
+0f 8e 00 00 00 00	2:4:yev_write_bytes_failed:-4
 0f 8e 00 00 00 00	2:4:yev_write_handle_failed:-4
 0f 85 00 00 00 00	2:4:1f:-4
 0f 85 00 00 00 00	2:4:9f:-4
@@ -1403,6 +1416,7 @@ f2 0f 5c 45 e8
 0f 84 00 00 00 00	2:4:yev_pf_take_down:-4
 0f 84 00 00 00 00	2:4:yev_read_file_done:-4
 0f 84 00 00 00 00	2:4:yev_read_handle_copied:-4
+0f 84 00 00 00 00	2:4:yev_write_bytes_done:-4
 0f 84 00 00 00 00	2:4:yev_write_handle_done:-4
 41 bd ce fb ff ff	
 41 be 01 00 00 00	
@@ -1424,6 +1438,8 @@ f2 0f 5c 45 e8
 49 81 f9 00 00 10 00	
 41 81 f8 80 00 00 00	
 48 81 f9 c9 00 00 00	
+48 81 fa ff 00 00 00	
+49 81 f9 00 10 00 00	
 48 81 fb 20 03 00 00	
 48 3b 85 78 ff ff ff	
 48 3b 85 70 ff ff ff	
@@ -1461,6 +1477,8 @@ f2 0f 5c 45 e8
 48 8d 35 00 00 00 00	3:2:yev_at_middle:-4
 48 8d 35 00 00 00 00	3:2:yev_at_tail:-4
 48 8d 0d 00 00 00 00	3:2:yev_boom:-4
+48 8d 35 00 00 00 00	3:2:yev_byte_range_head:-4
+48 8d 35 00 00 00 00	3:2:yev_byte_range_tail:-4
 48 8d 35 00 00 00 00	3:2:yev_cannot_hold:-4
 48 8d 35 00 00 00 00	3:2:yev_cannot_open:-4
 48 8d 35 00 00 00 00	3:2:yev_cannot_write_head:-4
@@ -1697,6 +1715,7 @@ f2 0f 5c 45 e8
 48 8d 0d 00 00 00 00	3:2:yev_triple:-4
 48 8d 35 00 00 00 00	3:2:yev_true:-4
 48 8d 35 00 00 00 00	3:2:yev_unknown_errno:-4
+4c 8d 05 00 00 00 00	3:2:yev_write_scratch:-4
 49 c7 c3 ff ff ff ff	
 48 c7 c0 ff ff ff ff	
 49 c7 c3 fe ff ff ff	
@@ -1804,6 +1823,7 @@ f2 0f 5c 45 e8
 48 c7 c2 06 00 00 00	
 48 c7 c0 3c 00 00 00	
 48 c7 c2 43 00 00 00	
+48 c7 c2 44 00 00 00	
 48 c7 c2 45 00 00 00	
 49 c7 c3 07 00 00 00	
 48 c7 c0 07 00 00 00	

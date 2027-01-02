@@ -1761,3 +1761,95 @@ fn read_bytes_answers_the_same_thing_when_the_path_is_not_a_file() {
         );
     }
 }
+
+/// The bytes a native program writes are the bytes it wrote, and a value that is not one stops it.
+///
+/// The interpreter answers this in `resources.rs`; this is the same claim on the other path, where
+/// the routine reads a list's run rather than a text's and the sentence is printed by the emitted
+/// program rather than rendered by a diagnostic.
+#[test]
+fn the_bytes_a_native_program_writes_are_the_bytes_it_wrote() {
+    let directory = common::scratch();
+    let source = Source::new(
+        "test.yev",
+        "let f = create(\"bytes.bin\");\nwrite_bytes(f, [0, 127, 128, 195, 255, 10]);\nprint(\"wrote\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let assembly = emitted(&compiled).expect("the emitter writes it");
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, &assembly).expect("the assembly is written");
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .expect("as runs");
+    assert!(
+        assembled.status.success(),
+        "as refused the module: {}",
+        String::from_utf8_lossy(&assembled.stderr)
+    );
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .expect("ld runs");
+    assert!(
+        linked.status.success(),
+        "ld refused the module: {}",
+        String::from_utf8_lossy(&linked.stderr)
+    );
+    let run = common::output(&binary_path, Some(&directory)).expect("the program runs");
+    assert!(
+        run.status.success(),
+        "the program runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "wrote\n");
+    let written = std::fs::read(directory.join("bytes.bin")).expect("the file is there");
+    assert_eq!(written, vec![0, 127, 128, 195, 255, 10]);
+}
+
+#[test]
+fn a_native_program_stops_on_a_value_that_is_not_a_byte() {
+    let directory = common::scratch();
+    let source = Source::new(
+        "test.yev",
+        "let f = create(\"range.bin\");\nwrite_bytes(f, [1, 256]);\nprint(\"carried on\");\n",
+    );
+    let compiled = yev::compile(&source).expect("the program compiles");
+    let assembly = emitted(&compiled).expect("the emitter writes it");
+    let assembly_path = directory.join("program.s");
+    let object_path = directory.join("program.o");
+    let binary_path = directory.join("program");
+    std::fs::write(&assembly_path, &assembly).expect("the assembly is written");
+    let assembled = Command::new("as")
+        .arg("-o")
+        .arg(&object_path)
+        .arg(&assembly_path)
+        .output()
+        .expect("as runs");
+    assert!(assembled.status.success(), "as refused the module");
+    let linked = Command::new("ld")
+        .arg("-o")
+        .arg(&binary_path)
+        .arg(&object_path)
+        .output()
+        .expect("ld runs");
+    assert!(linked.status.success(), "ld refused the module");
+    let run = common::output(&binary_path, Some(&directory)).expect("the program runs");
+    assert_eq!(run.status.code(), Some(1), "the run stops");
+    let stopped = String::from_utf8_lossy(&run.stderr).to_string();
+    assert!(
+        stopped.contains("0 to 255") && stopped.contains("256") && stopped.contains("YEV4079"),
+        "the sentence names the range, the value and the code: {stopped}"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "",
+        "the statement after the call never runs"
+    );
+}

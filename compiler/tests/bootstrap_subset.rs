@@ -121,6 +121,13 @@ fn run() {
     print(text_slice(word, 0, 2));
     var absent: ?List<Int64> = read_bytes("/yev/probe/absent");
     print(len(absent ?? [7]));
+    // The byte sink, which the assembler in YEV is written with: six bytes written to a file the
+    // probe names, each one the byte it is rather than a character of a text.
+    {
+        let sink = create("bytes.bin");
+        write_bytes(sink, [0, 127, 128, 195, 255, 10]);
+    }
+    print("bytes written");
     // Two texts compared, and compared at run time: `text_slice` answers a text the compiler
     // cannot fold, so the comparison is machine code rather than a constant answer worked out
     // while the program was built. The lexer decides whether a payload is the one it expected this
