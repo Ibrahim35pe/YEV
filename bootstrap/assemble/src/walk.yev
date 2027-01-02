@@ -14,7 +14,7 @@
 // Nothing is written until the whole program has been walked: a line the walk cannot express stops
 // it, and a half-written program file is worse than none because the linker will take it.
 
-import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, hex_byte, Register, Form};
+import encode.{registers, forms, split_lines, trim, strip_comment, mnemonic_of, prefix_of, operands_of, encode_of, hex_byte, number_of, Register, Form};
 import dialect.{to_yma};
 
 // A unit's line: its path up to the tab, and the number after it.
@@ -33,7 +33,7 @@ pub fn number_of_field(line: String) -> Int64 {
     var at: Int64 = 0;
     while (at < text_length(line)) {
         if (text_byte(line, at) == 9) {
-            return number_of(text_slice(line, at + 1, text_length(line)));
+            return decimal_of(text_slice(line, at + 1, text_length(line)));
         }
         at = at + 1;
     }
@@ -146,7 +146,7 @@ pub fn uleb(prefix: List < Int64 >, value: Int64) -> List < Int64 > {
 }
 
 // The number a decimal text names, with an optional sign.
-pub fn number_of(text: String) -> Int64 {
+pub fn decimal_of(text: String) -> Int64 {
     var at: Int64 = 0;
     var negative: Bool = false;
     if (text_length(text) > 0 && text_byte(text, 0) == 45) {
@@ -354,7 +354,7 @@ pub fn relocation_line(fixup: String, section: Int64, start: Int64) -> String {
         at = at + 1;
     }
     fields = push(fields, text_slice(fixup, begin, text_length(fixup)));
-    let offset: Int64 = number_of(fields[0]) + start;
+    let offset: Int64 = decimal_of(fields[0]) + start;
     // The line is held unresolved: `1f` names a label the walk has not reached yet, so a fixup is
     // settled after the whole program is walked and not while it is being read.
     return int_text(section) + "\t" + int_text(offset) + "\t" + fields[1] + "\t" + fields[2] + "\t" + fields[3] + "\t" + int_text(start);
@@ -376,11 +376,11 @@ pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) 
     }
     fields = push(fields, text_slice(raw, begin, text_length(raw)));
     var symbol: String = fields[3];
-    var addend: Int64 = number_of(fields[4]);
+    var addend: Int64 = decimal_of(fields[4]);
     if (text_length(symbol) > 1) {
         let tail: String = text_slice(symbol, text_length(symbol) - 1, text_length(symbol));
         if ((tail == "f" || tail == "b") && numeric(text_slice(symbol, 0, text_length(symbol) - 1))) {
-            let value: Int64 = label_value(names, values, symbol, number_of(fields[5]));
+            let value: Int64 = label_value(names, values, symbol, decimal_of(fields[5]));
             if (value < 0) {
                 panic("`" + symbol + "` names no label this program writes");
             }
@@ -395,9 +395,15 @@ pub fn resolve_rel(raw: String, names: List < String >, values: List < Int64 >) 
 pub fn walk(units: List < String >) -> List < String > {
     let registers_table: List < Register > = registers();
     let forms_table: List < Form > = forms();
-    var text_hex: String = "";
-    var rodata_hex: String = "";
-    var data_hex: String = "";
+    // The sections are held as the runs they were written in, and their lengths as numbers. A section
+    // grown by concatenation costs the sum of its own lengths - 600,000 characters of hex is a few
+    // gigabytes of copying - so the pieces are kept apart and joined once, by halves, at the end.
+    var text_parts: List < String > = [];
+    var rodata_parts: List < String > = [];
+    var data_parts: List < String > = [];
+    var text_size: Int64 = 0;
+    var rodata_size: Int64 = 0;
+    var data_size: Int64 = 0;
     var bss_size: Int64 = 0;
     var section: String = "text";
     var names: List < String > = [];
@@ -424,7 +430,7 @@ pub fn walk(units: List < String >) -> List < String > {
     while (at < len(lines)) {
         let body: String = trim(strip_comment(lines[at]));
         if (text_length(body) > 0) {
-            let here: Int64 = text_length(text_hex) / 2;
+            let here: Int64 = text_size;
             let label: String = label_of(body);
             if (text_length(label) > 0) {
                 // A numeric label is not a name the object carries: `1:` may be written many times,
@@ -435,9 +441,9 @@ pub fn walk(units: List < String >) -> List < String > {
                 if (section == "text") {
                     name_value = push(name_value, here);
                 } else if (section == "rodata") {
-                    name_value = push(name_value, text_length(rodata_hex) / 2);
+                    name_value = push(name_value, rodata_size);
                 } else if (section == "data") {
-                    name_value = push(name_value, text_length(data_hex) / 2);
+                    name_value = push(name_value, data_size);
                 } else {
                     name_value = push(name_value, bss_size);
                 }
@@ -463,17 +469,20 @@ pub fn walk(units: List < String >) -> List < String > {
                 } else if (name == "globl") {
                     global_names = push(global_names, argument);
                 } else if (name == "byte") {
-                    var values: List < Int64 > = [number_of(first_word_of(argument))];
+                    var values: List < Int64 > = [decimal_of(first_word_of(argument))];
                     if (section == "bss") {
                         bss_size = bss_size + 1;
                     } else {
                         let hex: String = hex_byte(values[0]);
                         if (section == "text") {
-                            text_hex = text_hex + hex;
+                            text_parts = push(text_parts, hex);
+                            text_size = text_size + text_length(hex) / 2;
                         } else if (section == "rodata") {
-                            rodata_hex = rodata_hex + hex;
+                            rodata_parts = push(rodata_parts, hex);
+                            rodata_size = rodata_size + text_length(hex) / 2;
                         } else {
-                            data_hex = data_hex + hex;
+                            data_parts = push(data_parts, hex);
+                            data_size = data_size + text_length(hex) / 2;
                         }
                     }
                 } else if (name == "quad") {
@@ -491,21 +500,24 @@ pub fn walk(units: List < String >) -> List < String > {
                         bytes = [0, 0, 0, 0, 0, 0, 0, 0];
                         // A name written into a section is an absolute relocation at the place the
                         // eight bytes land, and it is held unresolved like every other fixup.
-                        var placed: Int64 = text_length(text_hex) / 2;
+                        var placed: Int64 = text_size;
                         if (section == "rodata") {
-                            placed = text_length(rodata_hex) / 2;
+                            placed = rodata_size;
                         } else if (section == "data") {
-                            placed = text_length(data_hex) / 2;
+                            placed = data_size;
                         }
                         raw_rels = push(raw_rels, int_text(section_number(section)) + "\t" + int_text(placed) + "\t1\t" + value + "\t0\t0");
                     }
                     let hex: String = hex_run(bytes);
                     if (section == "text") {
-                        text_hex = text_hex + hex;
+                        text_parts = push(text_parts, hex);
+                        text_size = text_size + len(bytes);
                     } else if (section == "rodata") {
-                        rodata_hex = rodata_hex + hex;
+                        rodata_parts = push(rodata_parts, hex);
+                        rodata_size = rodata_size + len(bytes);
                     } else if (section == "data") {
-                        data_hex = data_hex + hex;
+                        data_parts = push(data_parts, hex);
+                        data_size = data_size + len(bytes);
                     } else {
                         bss_size = bss_size + 8;
                     }
@@ -513,22 +525,28 @@ pub fn walk(units: List < String >) -> List < String > {
                     let bytes: List < Int64 > = text_bytes([], quoted(argument));
                     let hex: String = hex_run(bytes);
                     if (section == "text") {
-                        text_hex = text_hex + hex;
+                        text_parts = push(text_parts, hex);
+                        text_size = text_size + len(bytes);
                     } else if (section == "rodata") {
-                        rodata_hex = rodata_hex + hex;
+                        rodata_parts = push(rodata_parts, hex);
+                        rodata_size = rodata_size + len(bytes);
                     } else if (section == "data") {
-                        data_hex = data_hex + hex;
+                        data_parts = push(data_parts, hex);
+                        data_size = data_size + len(bytes);
                     } else {
                         bss_size = bss_size + len(bytes);
                     }
                 } else if (name == "space" || name == "zero") {
-                    let count: Int64 = number_of(first_word_of(argument));
+                    let count: Int64 = decimal_of(first_word_of(argument));
                     if (section == "text") {
-                        text_hex = text_hex + zeros_hex(count);
+                        text_parts = push(text_parts, zeros_hex(count));
+                        text_size = text_size + count;
                     } else if (section == "rodata") {
-                        rodata_hex = rodata_hex + zeros_hex(count);
+                        rodata_parts = push(rodata_parts, zeros_hex(count));
+                        rodata_size = rodata_size + count;
                     } else if (section == "data") {
-                        data_hex = data_hex + zeros_hex(count);
+                        data_parts = push(data_parts, zeros_hex(count));
+                        data_size = data_size + count;
                     } else {
                         bss_size = bss_size + count;
                     }
@@ -542,10 +560,10 @@ pub fn walk(units: List < String >) -> List < String > {
                     frame_ins = [];
                     cfa = 8;
                 } else if (name == "cfi_def_cfa_offset") {
-                    cfa = number_of(first_word_of(argument));
+                    cfa = decimal_of(first_word_of(argument));
                     frame_ins = uleb(push(frame_ins, 14), cfa);
                 } else if (name == "cfi_adjust_cfa_offset") {
-                    cfa = cfa + number_of(first_word_of(argument));
+                    cfa = cfa + decimal_of(first_word_of(argument));
                     frame_ins = uleb(push(frame_ins, 14), cfa);
                 } else if (name == "cfi_def_cfa_register") {
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
@@ -555,7 +573,7 @@ pub fn walk(units: List < String >) -> List < String > {
                     frame_ins = uleb(push(frame_ins, 13), reg);
                 } else if (name == "cfi_def_cfa") {
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
-                    let offset: Int64 = number_of(after_comma(argument));
+                    let offset: Int64 = decimal_of(after_comma(argument));
                     if (reg < 0) {
                         panic("`.cfi_def_cfa` names a register the walk does not know: " + first_word_of(argument));
                     }
@@ -564,7 +582,7 @@ pub fn walk(units: List < String >) -> List < String > {
                     frame_ins = uleb(frame_ins, offset);
                 } else if (name == "cfi_offset") {
                     let reg: Int64 = dwarf_register(register_name(first_word_of(argument)));
-                    let offset: Int64 = number_of(after_comma(argument));
+                    let offset: Int64 = decimal_of(after_comma(argument));
                     if (reg < 0) {
                         panic("`.cfi_offset` names a register the walk does not know: " + first_word_of(argument));
                     }
@@ -620,7 +638,9 @@ pub fn walk(units: List < String >) -> List < String > {
                         f = f + 1;
                     }
                 }
-                text_hex = text_hex + compact(encoded[0]);
+                let run: String = compact(encoded[0]);
+                text_parts = push(text_parts, run);
+                text_size = text_size + text_length(run) / 2;
                 instructions = instructions + 1;
             }
             at = at + 1;
@@ -637,9 +657,9 @@ pub fn walk(units: List < String >) -> List < String > {
         panic("the program has no instructions, and an empty text that produces an empty object looks like a pass");
     }
     var out: List < String > = [];
-    out = push(out, "text\t" + text_hex);
-    out = push(out, "rodata\t" + rodata_hex);
-    out = push(out, "data\t" + data_hex);
+    out = push(out, "text\t" + joined(text_parts));
+    out = push(out, "rodata\t" + joined(rodata_parts));
+    out = push(out, "data\t" + joined(data_parts));
     out = push(out, "bss\t" + int_text(bss_size));
     var s: Int64 = 0;
     while (s < len(names)) {
@@ -669,6 +689,29 @@ pub fn walk(units: List < String >) -> List < String > {
         fr = fr + 1;
     }
     return out;
+}
+
+// The runs of a section as one text. Joined by halves rather than one at a time: a text is a value
+// here, so `a + b` copies both, and adding a thousand runs to one text costs the sum of their
+// running lengths. Halving the list each round makes the copying a multiple of the result instead.
+pub fn joined(parts: List < String >) -> String {
+    var current: List < String > = parts;
+    if (len(current) == 0) {
+        return "";
+    }
+    while (len(current) > 1) {
+        var next: List < String > = [];
+        var i: Int64 = 0;
+        while (i + 1 < len(current)) {
+            next = push(next, current[i] + current[i + 1]);
+            i = i + 2;
+        }
+        if (i < len(current)) {
+            next = push(next, current[i]);
+        }
+        current = next;
+    }
+    return current[0];
 }
 
 // A run of bytes as one hex text, with no separators: the writer reads pairs, and the encoder's
