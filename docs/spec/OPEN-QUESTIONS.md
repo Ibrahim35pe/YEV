@@ -925,3 +925,34 @@ text's bytes - a `text_from_bytes(List<Int64>) -> String` beside `text_byte`, or
 text - with the rule for what a text may hold written down before it is implemented, since a text is
 UTF-8 to everything that reads one. Option 2 is a language change and reaches the checker, the
 interpreter and both back ends; option 1 is the tree as it stands.
+
+## Q-31 — A list is built by copying it, so building one costs the square of its length
+
+**What the rule says.** Part 07 §7.2: `push(items, item)` answers a new `List<T>`, "a value operation,
+not a mutation", and "building a collection in a loop with `push` copies the list on each turn, and
+that cost is the honest price of value semantics until cursors and borrows arrive". Part 11 §11.2
+makes a list `Copyable` for the same reason. So a list of `n` elements built by pushing costs
+`1 + 2 + ... + n` slots, and part 16 §16.5 says the slots come from a fixed arena with nothing ever
+freed, so none of the copies is reclaimed.
+
+**What that costs, measured.** The object writer of phase 13, on the tree that added its first slice:
+the empty program's object is 1,000 bytes and, built as one list, costs about four megabytes of arena
+and stops with `YEV5029` at the default. The bootstrap program's object is 1,456,368 bytes; at eight
+bytes a slot and quadratic in the length, that list cannot be built in any arena. The writer was
+reshaped to write a run at a time - a header, a symbol, a section header - and the largest list it
+holds is 64 bytes (`docs/bootstrap/object.md`).
+
+**Why this is a question rather than a defect.** The specification already says the cost is real and
+already names its owner: part 16 §16.5 calls the arena "a stated stopgap with an owner", and phase 15
+is where a real allocator replaces it. What the specification does not say is what the bootstrap,
+which is phase 13 and runs before phase 15, is supposed to do about it. Every program in the bootstrap
+that builds a list - the lexer's tokens, the parser's nodes, the encoder's bytes, the object writer's
+sections - pays this cost, and each one has to be shaped around it by hand.
+
+**Two options.** (1) Keep `push` as it is and shape the bootstrap around it: every builder writes in
+runs, and the arena a bootstrap program needs is bounded by the largest run rather than by what it
+builds. That is what the object writer does now, and it is a rule every later bootstrap program has to
+keep without a guard that would catch a breach. (2) Bring part of phase 15 forward - a builder that
+appends in place, or reclamation of the copies a `push` leaves - so a bootstrap program can build a
+list the way the source says it can. Option 2 is a language or runtime change with an owner already
+named; option 1 is the tree as it stands.

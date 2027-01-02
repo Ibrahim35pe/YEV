@@ -51,6 +51,10 @@ largest list it holds is one of those (a section header is 64 bytes). Measured o
 the writer: the empty program's two objects, one per machine, build and run inside the default arena,
 and the same program written as one list does not.
 
+The cost is the language's rather than this writer's: part 07 §7.2 says a `push` copies the list, and
+part 16 §16.5 says the arena is never reclaimed. What a bootstrap program is supposed to do about that
+before phase 15's allocator exists is Q-31 in `docs/spec/OPEN-QUESTIONS.md`.
+
 **The peak is about 13.1 MB**: 11,650,944 for the runs the writes leave behind, plus 1,455,457 for the
 sections held as texts, plus the symbol and string tables while they are built. That is the number
 this writer is built against, and it is recorded here rather than discovered later.
