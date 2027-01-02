@@ -193,6 +193,32 @@ fn the_assembler_in_yev_reads_and_encodes_every_case_as_the_tables_record() {
 /// The assembler's project, built with `MODE` set to `walk` and the two paths written in: the program
 /// it reads and the lines it writes. The project is the one that ships - its own `yev.toml`, its own
 /// two modules - and only the constants move, which is how the language passes an argument.
+/// Which class a refusal falls in. Read once per refusal, so the printed counts and the assertion
+/// are the same classification rather than two expressions that happen to agree today.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// The compiler refuses the program: the case's point is the refusal.
+    Refused,
+    /// The lowering does not reach the construct yet (YEV5016).
+    Unlowered,
+    /// The emitter does not compile the construct yet (YEV5028).
+    Unemitted,
+    /// The walk or the writer refuses it, which is a defect in this chain.
+    Chain,
+}
+
+fn class_of(line: &str) -> Refusal {
+    if line.contains("the compiler refuses it") {
+        Refusal::Refused
+    } else if line.contains("it does not lower") {
+        Refusal::Unlowered
+    } else if line.contains("the emitter does not write it") {
+        Refusal::Unemitted
+    } else {
+        Refusal::Chain
+    }
+}
+
 /// The first line of a message, short enough to group refusals by it.
 fn short(message: &str) -> String {
     let line = message.lines().next().unwrap_or("");
@@ -849,38 +875,45 @@ fn the_chain_writes_stage_zeros_object_for_every_program_in_the_corpus() {
             differed.push(format!("{name}: first difference at byte {first}"));
         }
     }
-    let negative = refused
+    // One classification, read three times: the counts printed, the counts the assertion tests and
+    // the rows of the table below all come from this vector, so a summary cannot print a number the
+    // assertion has already contradicted.
+    let classified: Vec<(Refusal, &String)> =
+        refused.iter().map(|line| (class_of(line), line)).collect();
+    let negative = classified
         .iter()
-        .filter(|line| line.contains("the compiler refuses it"))
+        .filter(|(class, _)| *class == Refusal::Refused)
         .count();
-    let unlowered = refused
+    let unlowered = classified
         .iter()
-        .filter(|line| line.contains("it does not lower"))
+        .filter(|(class, _)| *class == Refusal::Unlowered)
         .count();
-    let unemitted = refused
+    let unemitted = classified
         .iter()
-        .filter(|line| line.contains("the emitter does not write it"))
+        .filter(|(class, _)| *class == Refusal::Unemitted)
         .count();
-    let rest: Vec<&String> = refused
+    let chain: Vec<&String> = classified
         .iter()
-        .filter(|line| {
-            !line.contains("the compiler refuses it")
-                && !line.contains("it does not lower")
-                && !line.contains("the emitter does not write it")
-        })
+        .filter(|(class, _)| *class == Refusal::Chain)
+        .map(|(_, line)| *line)
         .collect();
     println!(
-        "{} refused: {negative} the compiler refuses, a case whose point is the refusal; {unlowered} a construct the lowering does not reach yet; {unemitted} a construct the emitter does not compile yet; {} for another reason",
+        "{} refused: {negative} the compiler refuses, a case whose point is the refusal; {unlowered} a construct the lowering does not reach yet; {unemitted} a construct the emitter does not compile yet; {} the walk or the writer refuses",
+        classified.len(),
+        chain.len()
+    );
+    assert_eq!(
+        negative + unlowered + unemitted + chain.len(),
         refused.len(),
-        rest.len()
+        "every refusal is counted once"
     );
     assert!(
-        rest.is_empty(),
-        "no program the corpus keeps is refused by the walk or by the writer: {rest:?}"
+        chain.is_empty(),
+        "no program the corpus keeps is refused by the walk or by the writer: {chain:?}"
     );
     let mut reasons: std::collections::BTreeMap<String, (usize, Vec<String>)> =
         std::collections::BTreeMap::new();
-    for line in &refused {
+    for (_, line) in &classified {
         let (name, reason) = line.split_once(": ").expect("a name and a reason");
         let row = reasons.entry(reason.to_string()).or_default();
         row.0 += 1;
