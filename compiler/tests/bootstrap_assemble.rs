@@ -15,6 +15,8 @@
 
 use std::path::{Path, PathBuf};
 
+use yev::target::Machine;
+
 mod common;
 
 /// The cases: one YMA instruction a line, every distinct line the back end writes.
@@ -560,4 +562,112 @@ fn the_translation_reads_every_line_the_emitter_writes() {
     if let Some(difference) = differences(&mine, &bytes, "bytes") {
         panic!("{difference}");
     }
+}
+
+/// The writer, built with the paths of the files it reads and writes written into it.
+fn writer_built(directory: &common::Scratch) -> PathBuf {
+    let source = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/object/write.yev"),
+    )
+    .expect("the writer is there");
+    let path = directory.join("write.yev");
+    std::fs::write(
+        &path,
+        source
+            .replace(
+                "/yev/object/empty.o",
+                &directory.join("out.o").display().to_string(),
+            )
+            .replace(
+                "/yev/object/empty-arm.o",
+                &directory.join("out-arm.o").display().to_string(),
+            )
+            .replace(
+                "/yev/object/program.txt",
+                &directory.join("writer-units.txt").display().to_string(),
+            ),
+    )
+    .expect("the writer is written");
+    let binary = directory.join("write");
+    let build = std::process::Command::new(env!("CARGO_BIN_EXE_yev"))
+        .arg("build")
+        .arg(&path)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--arena-bytes")
+        .arg(ARENA.to_string())
+        .output()
+        .expect("the compiler runs");
+    assert!(
+        build.status.success(),
+        "the writer builds: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    binary
+}
+
+/// The whole chain for one program: the text the back end writes, walked into the lines the writer
+/// reads, written into an object - and that object held to Stage 0's byte for byte. The eight object
+/// tests prove the writer against a program's lines; this proves the lines the walk actually writes,
+/// which is where the relocation's symbol changed from a name to an index.
+#[test]
+fn the_walk_and_the_writer_make_stage_zeros_object_for_a_framed_program() {
+    let directory = common::scratch();
+    let walk = walk_built(&directory);
+    let writer = writer_built(&directory);
+    // A frame and a fixup in one program: the frame is the unwind description the writer builds from
+    // the walk's lines, and the call is the relocation whose symbol the walk now writes as an index.
+    let text = "    .globl main\nmain:\n    .cfi_startproc\n    .cfi_def_cfa_offset 16\n    call start\nstart:\n    ret\n    .cfi_endproc\n";
+    let program_path = directory.join("program.txt");
+    std::fs::write(&program_path, text).expect("the program is written");
+    std::fs::write(
+        directory.join("units.txt"),
+        format!("{}\t{}\n", program_path.display(), text.len()),
+    )
+    .expect("the unit list is written");
+    let run = common::output(&walk, Some(&directory)).expect("the walk runs");
+    assert!(
+        run.status.success(),
+        "the walk runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let lines = std::fs::read(directory.join("lines.txt")).expect("the lines are written");
+    std::fs::write(
+        directory.join("writer-units.txt"),
+        format!(
+            "{}\t{}\n",
+            directory.join("lines.txt").display(),
+            lines.len()
+        ),
+    )
+    .expect("the writer's unit list is written");
+    let run = common::output(&writer, Some(&directory)).expect("the writer runs");
+    assert!(
+        run.status.success(),
+        "the writer runs: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let mine = std::fs::read(directory.join("out.o")).expect("the object is written");
+    let assembly = yev::yma::parse(text).expect("the program parses");
+    let theirs = yev::elf::object_for(Machine::X86_64, &assembly).expect("Stage 0 writes it");
+    let _ = std::fs::remove_dir_all(&directory);
+    assert_eq!(
+        mine.len(),
+        theirs.len(),
+        "the object is {} bytes where Stage 0's is {}",
+        mine.len(),
+        theirs.len()
+    );
+    let first = mine
+        .iter()
+        .zip(theirs.iter())
+        .position(|(a, b)| a != b)
+        .unwrap_or(mine.len());
+    assert_eq!(
+        first,
+        mine.len(),
+        "the first byte that differs is {first}: the walk and the writer have {:?}, Stage 0 has {:?}",
+        mine.get(first),
+        theirs.get(first)
+    );
 }
