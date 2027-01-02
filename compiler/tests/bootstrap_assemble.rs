@@ -193,7 +193,24 @@ fn the_assembler_in_yev_reads_and_encodes_every_case_as_the_tables_record() {
 /// The assembler's project, built with `MODE` set to `walk` and the two paths written in: the program
 /// it reads and the lines it writes. The project is the one that ships - its own `yev.toml`, its own
 /// two modules - and only the constants move, which is how the language passes an argument.
+/// The first line of a message, short enough to group refusals by it.
+fn short(message: &str) -> String {
+    let line = message.lines().next().unwrap_or("");
+    let cut: String = line.chars().take(110).collect();
+    if cut.len() < line.len() {
+        format!("{cut}...")
+    } else {
+        cut
+    }
+}
+
 fn walk_built(directory: &common::Scratch) -> PathBuf {
+    walk_built_with(directory, ARENA)
+}
+
+/// The walk, built with the arena it runs in: a corpus program's lines are larger than the cases
+/// file the encoder is measured on, and the walk holds a program's sections as it reads it.
+fn walk_built_with(directory: &common::Scratch, arena: usize) -> PathBuf {
     let project = directory.join("assembler");
     std::fs::create_dir_all(project.join("src")).expect("the project is there");
     let toml = std::fs::read_to_string(
@@ -238,7 +255,7 @@ fn walk_built(directory: &common::Scratch) -> PathBuf {
         .arg("-o")
         .arg(&binary)
         .arg("--arena-bytes")
-        .arg(ARENA.to_string())
+        .arg(arena.to_string())
         .output()
         .expect("the compiler runs");
     assert!(
@@ -567,6 +584,12 @@ fn the_translation_reads_every_line_the_emitter_writes() {
 
 /// The writer, built with the paths of the files it reads and writes written into it.
 fn writer_built(directory: &common::Scratch) -> PathBuf {
+    writer_built_with(directory, ARENA)
+}
+
+/// The writer, built with the arena it runs in: a program the corpus keeps is larger than the cases
+/// file the encoder is measured on, and the writer holds its program's lines while it writes.
+fn writer_built_with(directory: &common::Scratch, arena: usize) -> PathBuf {
     let source = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../bootstrap/object/write.yev"),
     )
@@ -596,7 +619,7 @@ fn writer_built(directory: &common::Scratch) -> PathBuf {
         .arg("-o")
         .arg(&binary)
         .arg("--arena-bytes")
-        .arg(ARENA.to_string())
+        .arg(arena.to_string())
         .output()
         .expect("the compiler runs");
     assert!(
@@ -673,5 +696,243 @@ fn the_walk_and_the_writer_make_stage_zeros_object_for_a_framed_program() {
         "the first byte that differs is {first}: the walk and the writer have {:?}, Stage 0 has {:?}",
         mine.get(first),
         theirs.get(first)
+    );
+}
+
+/// The corpus: every case the conformance suite keeps, by path, in a fixed order.
+fn corpus() -> Vec<PathBuf> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/cases");
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
+        .expect("the corpus is there")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().map(|kind| kind == "yev").unwrap_or(false))
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The whole chain over every program in the corpus, one line a program: the text the back end
+/// writes, walked into the lines the writer reads, written into an object, and that object held to
+/// Stage 0's for the same text - both files through the length check that says a file ends where its
+/// own section header table says it does.
+///
+/// A case the compiler refuses is not a program this chain can be held to: the conformance suite
+/// keeps those for their diagnostics, and they are counted and named rather than dropped quietly.
+#[test]
+fn the_chain_writes_stage_zeros_object_for_every_program_in_the_corpus() {
+    let directory = common::scratch();
+    let walk = walk_built_with(&directory, 268_435_456);
+    let writer = writer_built_with(&directory, 268_435_456);
+    let mut compared = 0usize;
+    let mut matched = 0usize;
+    let mut refused: Vec<String> = Vec::new();
+    let mut differed: Vec<String> = Vec::new();
+    for path in corpus() {
+        let name = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let source = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(_) => {
+                refused.push(format!("{name}: the file could not be read"));
+                continue;
+            }
+        };
+        let source = yev::Source::new(&name, source);
+        let compiled = match yev::compile(&source) {
+            Ok(compiled) => compiled,
+            Err(diagnostic) => {
+                refused.push(format!(
+                    "{name}: the compiler refuses it, {}: {}",
+                    diagnostic.code,
+                    short(&diagnostic.message)
+                ));
+                continue;
+            }
+        };
+        let module = match yev::lower_optimised(&compiled) {
+            Ok(module) => module,
+            Err(diagnostic) => {
+                refused.push(format!(
+                    "{name}: it does not lower, {}: {}",
+                    diagnostic.code,
+                    short(&diagnostic.message)
+                ));
+                continue;
+            }
+        };
+        let text = match yev::native::assembly(&module) {
+            Ok(text) => text,
+            Err(diagnostic) => {
+                refused.push(format!(
+                    "{name}: the emitter does not write it, {}: {}",
+                    diagnostic.code,
+                    short(&diagnostic.message)
+                ));
+                continue;
+            }
+        };
+        let assembly = match yev::yma::parse(&yev::dialect::to_yma(&text)) {
+            Ok(assembly) => assembly,
+            Err(diagnostic) => {
+                refused.push(format!(
+                    "{name}: the assembler does not read it, {}: {}",
+                    diagnostic.code,
+                    short(&diagnostic.message)
+                ));
+                continue;
+            }
+        };
+        let theirs = match yev::elf::object_keeping_locals(&assembly) {
+            Ok(bytes) => bytes,
+            Err(diagnostic) => {
+                refused.push(format!(
+                    "{name}: Stage 0 does not write it, {}: {}",
+                    diagnostic.code,
+                    short(&diagnostic.message)
+                ));
+                continue;
+            }
+        };
+        let program = directory.join("program.txt");
+        std::fs::write(&program, &text).expect("the program is written");
+        std::fs::write(
+            directory.join("units.txt"),
+            format!("{}\t{}\n", program.display(), text.len()),
+        )
+        .expect("the walk's unit list is written");
+        let _ = std::fs::remove_file(directory.join("lines.txt"));
+        let run = common::output(&walk, Some(&directory)).expect("the walk runs");
+        assert!(
+            run.status.success(),
+            "{name}: the walk runs: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let lines = std::fs::read(directory.join("lines.txt")).expect("the lines are written");
+        std::fs::write(
+            directory.join("writer-units.txt"),
+            format!(
+                "{}\t{}\n",
+                directory.join("lines.txt").display(),
+                lines.len()
+            ),
+        )
+        .expect("the writer's unit list is written");
+        let run = common::output(&writer, Some(&directory)).expect("the writer runs");
+        assert!(
+            run.status.success(),
+            "{name}: the writer runs: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let mine = std::fs::read(directory.join("out.o")).expect("the object is written");
+        for (whose, bytes) in [("the walked object", &mine), ("Stage 0's object", &theirs)] {
+            assert_object_length(whose, &name, bytes);
+        }
+        let width = mine.len().min(theirs.len());
+        let first = mine
+            .iter()
+            .zip(theirs.iter())
+            .position(|(a, b)| a != b)
+            .unwrap_or(width);
+        compared += width;
+        matched += first;
+        if first == mine.len() && mine.len() == theirs.len() {
+            println!("{name}: compared {} matched {}", mine.len(), mine.len());
+        } else {
+            println!(
+                "{name}: compared {width} matched {first}, differs at byte {first}: walked {:?}, Stage 0 {:?}",
+                mine.get(first),
+                theirs.get(first)
+            );
+            differed.push(format!("{name}: first difference at byte {first}"));
+        }
+    }
+    let negative = refused
+        .iter()
+        .filter(|line| line.contains("the compiler refuses it"))
+        .count();
+    let unlowered = refused
+        .iter()
+        .filter(|line| line.contains("it does not lower"))
+        .count();
+    let unemitted = refused
+        .iter()
+        .filter(|line| line.contains("the emitter does not write it"))
+        .count();
+    let rest: Vec<&String> = refused
+        .iter()
+        .filter(|line| {
+            !line.contains("the compiler refuses it")
+                && !line.contains("it does not lower")
+                && !line.contains("the emitter does not write it")
+        })
+        .collect();
+    println!(
+        "{} refused: {negative} the compiler refuses, a case whose point is the refusal; {unlowered} a construct the lowering does not reach yet; {unemitted} a construct the emitter does not compile yet; {} for another reason",
+        refused.len(),
+        rest.len()
+    );
+    assert!(
+        rest.is_empty(),
+        "no program the corpus keeps is refused by the walk or by the writer: {rest:?}"
+    );
+    let mut reasons: std::collections::BTreeMap<String, (usize, Vec<String>)> =
+        std::collections::BTreeMap::new();
+    for line in &refused {
+        let (name, reason) = line.split_once(": ").expect("a name and a reason");
+        let row = reasons.entry(reason.to_string()).or_default();
+        row.0 += 1;
+        if row.1.len() < 3 {
+            row.1.push(name.to_string());
+        }
+    }
+    let mut rows: Vec<_> = reasons.into_iter().collect();
+    rows.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
+    for (reason, (count, examples)) in &rows {
+        println!(
+            "{count} refused, {reason} (such as {})",
+            examples.join(", ")
+        );
+    }
+    println!(
+        "{} programs compared, {} bytes compared, {} bytes matched, {} refused, {} differing",
+        corpus().len() - refused.len(),
+        compared,
+        matched,
+        refused.len(),
+        differed.len()
+    );
+    for line in &refused {
+        println!("refused: {line}");
+    }
+    assert!(
+        differed.is_empty(),
+        "the chain does not write Stage 0's object for {} program(s): {}",
+        differed.len(),
+        differed.join("; ")
+    );
+}
+
+/// A file is an object when the section header table it declares ends where the file ends.
+fn assert_object_length(whose: &str, name: &str, bytes: &[u8]) {
+    assert!(
+        bytes.len() >= 64,
+        "{name}: {whose} is {} bytes",
+        bytes.len()
+    );
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
+    let half =
+        |at: usize| u16::from_le_bytes(bytes[at..at + 2].try_into().expect("two bytes")) as usize;
+    let table = word(40) as usize;
+    let count = half(60);
+    let entry = half(58);
+    assert_eq!(
+        bytes.len(),
+        table + count * entry,
+        "{name}: {whose} is {} bytes where its own section header table ends at {}",
+        bytes.len(),
+        table + count * entry
     );
 }
